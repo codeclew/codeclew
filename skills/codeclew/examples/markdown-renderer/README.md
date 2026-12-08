@@ -53,14 +53,22 @@ Local pages/anchors and ownership are checked; remote destinations remain explic
 declarations and are not fetched. Keep operations, addresses, configuration and
 message contracts in their service pages. See [retained catalog inputs](../../references/shared-semantic-catalog.md).
 
-Copy this directory to your own tooling directory before installing dependencies:
+From a documentation root, install the packaged skill and copy the renderer
+into a new tooling directory. Use an authored Markdown directory as input:
 
 ```sh
-cp -R "$CODECLEW_SKILL_DIR/examples/markdown-renderer" /path/to/my-renderer
-cd /path/to/my-renderer
-npm ci --ignore-scripts --no-audit --no-fund
-node render.mjs /path/to/markdown /path/to/new-html "Project documentation" --lang en
-npm test
+(
+  set -e
+  mkdir -p .local-tools
+  skill_project=.
+  clew skill install --agent codex --project "$skill_project"
+  renderer=$(mktemp -d .local-tools/renderer.XXXXXX)
+  cp -R "$skill_project/.agents/skills/codeclew/examples/markdown-renderer/." "$renderer/"
+  npm ci --prefix "$renderer" --ignore-scripts --no-audit --no-fund
+  preview=$(mktemp -d .local-tools/preview.XXXXXX)
+  node "$renderer/render.mjs" authored "$preview/html" "Project documentation" --lang en
+  printf 'Renderer: %s\nHTML: %s\n' "$renderer/render.mjs" "$preview/html"
+)
 ```
 
 For the existing checked-export/finalize helper, save a renderer command JSON
@@ -70,11 +78,21 @@ array with explicit arguments and literal input/output placeholders:
 ["node", "/path/to/my-renderer/render.mjs", "{input}", "{output}", "Project documentation", "--lang", "en"]
 ```
 
-Supply it through `reader_export_check.py finalize --renderer-command FILE`, as
+An unchanged skill reports `CURRENT` on repeat install. To preview a newer
+renderer, run the block with the newer installed `clew`. If the project skill is
+older or edited, use `skill_project=$(mktemp -d .local-tools/skill.XXXXXX)` in
+the block to keep that skill in place. The fresh renderer and HTML paths also
+preserve the earlier copies. Compare and carry forward any deliberate settings
+before switching a trusted renderer command. Run `npm test --prefix RENDERER`
+against the chosen tooling directory.
+
+Supply the command through `reader_export_check.py finalize --renderer-command FILE`, as
 described in [the authoring reference](../../references/compose-original.md).
 Choose a trusted command: it executes local code and renders Markdown HTML.
 The checker verifies deterministic output, links and mechanical evidence bindings;
 it does not sandbox the renderer or certify the prose's meaning.
+For pages that must contain a complete diagram, pass `--require-sequences` to
+finalize with `--navigation FILE` in the renderer command.
 
 The input is one directory of top-level Markdown files. Output is the
 corresponding HTML pages, with relative `.md` links changed to `.html`. Heading
@@ -128,6 +146,10 @@ links back to the participant's section on the shared-route page. `origin`
 identifies the cross-service origin separately from each local start and must
 also be represented in `participants`. One service can have several roles.
 `routes` may be `[]` for a service guide without a documented shared route.
+A service may omit `systems` or specify an array, including `[]`. The renderer
+preserves these optional values as metadata. They create no page ownership,
+links, participant matches, or navigation destinations. Both draft and final
+validation reject other types at the service's `systems` field.
 Kinds are `http`, `kafka`, `scheduled`, `background`, `manual` or `other`.
 These are authored labels, never inferred from filenames or shared topic names.
 
@@ -248,6 +270,11 @@ the same links remain available in its text trace. Steps can link to the explain
 evidence: bind substantive JSON rows/conditions to their exact delivered handles
 through ordinary compose fragments, alongside bound prose. Retain existing source
 maps and originals. Rendering and link checks never certify semantic completeness.
+
+A `clew-sequence` fence with malformed JSON displays a localized message and
+its original code. The rest of the page still renders. The fallback is not a
+diagram for `--require-sequences`. Valid JSON with an invalid sequence shape or
+destination still fails the render.
 
 Keep labels concise; full explanations and source/provenance belong in linked
 steps and secondary details. Multiple consecutive blocks may split a long

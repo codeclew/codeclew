@@ -472,6 +472,11 @@ with separate `{input}`/`{output}` arguments and the requested `--lang`. Pass th
 file as RENDERER_JSON to the existing checked finalize command above; do not invent
 a new design/renderer or substitute historical native `docs render` for these pages.
 The helper still does not select, install or sandbox a command automatically.
+For a renderer update keep the previous copy and install the new one into a fresh
+tooling directory. For required diagrams, set `--require-sequences` and supply
+`--navigation FILE` in RENDERER_JSON. This checks rendered figures and matching
+text steps on HTTP start and route pages. A malformed sequence JSON block may
+render as a code preview, which does not satisfy this check.
 For this packaged route, `--source-footers` materializes the per-page Sources
 section after the same bind and records the effective renderer argv in FINAL.
 Repeat `--source-view SAVED_VIEW` for already received supported views/unions;

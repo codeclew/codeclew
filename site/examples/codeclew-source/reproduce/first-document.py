@@ -184,7 +184,9 @@ def prepare(args):
         "the packaged human-page pipeline: page_citations.py compose, bind, and "
         "reader_export_check.py finalize. Read the packaged skill's compose-original reference "
         "for exact inputs and commands. Explain sequence, contracts, effects and failure paths; "
-        "retain source limitations and original text. This packet is evidence, not an authored page.\n"
+        "retain source limitations and original text. This packet is evidence, not an authored page.\n\n"
+        "For Markdown renderer setup and updates, open the documentation root's "
+        "`docs/help.html#markdown-renderer`. Render the authored Markdown directory.\n"
 
     )
     for label, responses in [("Native context", context), ("Complete retained source", parts)]:
@@ -192,13 +194,16 @@ def prepare(args):
         for response in responses:
             packet += "\n```json\n" + json.dumps(response, ensure_ascii=False, indent=2) + "\n```\n"
     (output / "packet.md").write_text(packet)
+    renderer_guide = (root / "docs/help.html").as_uri() + "#markdown-renderer"
     save(output / "result.json", {"status": "READY_FOR_AUTHOR", "work": work,
                                   "snapshot": snapshot, "sourceReferences": sorted(references),
-                                  "publication": "NOT_PUBLISHED"})
+                                  "publication": "NOT_PUBLISHED", "rendererGuide": renderer_guide})
     print(json.dumps({"status": "READY_FOR_AUTHOR", "output": str(output), "work": work,
-                      "snapshot": snapshot, "packet": str(output / "packet.md")}))
+                      "snapshot": snapshot, "packet": str(output / "packet.md"),
+                      "rendererGuide": renderer_guide}))
     print("Next: author original.json from packet.md, then compose/bind/finalize checked human HTML "
           "using the packaged Codeclew skill.", file=sys.stderr)
+    print(f"Markdown renderer setup and updates: {renderer_guide}", file=sys.stderr)
 
 
 

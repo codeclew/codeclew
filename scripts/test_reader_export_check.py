@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -778,6 +779,60 @@ for path in source.glob('*.md'):
         self.assertEqual(check['sequences'], result['sequences'])
         self.assertIn('--require-sequences', json.loads((output / 'receipts/export-check.command.json').read_text())['argv'])
         self.assertEqual(self.snapshot(self.package), before)
+
+    @unittest.skipUnless(os.environ.get("CODECLEW_MARKDOWN_RENDERER"), "Requires the packaged renderer with npm dependencies")
+    def test_packaged_finalize_requires_a_figure_and_keeps_the_bound_step_source(self):
+        manifest, view, _ = F['fixture'](self.root, 'calculator',
+            record=F['source']('public int Calculate() { return Double(4); }'))
+        cite = view['records'][0]['cite']
+        nav = self.root / 'navigation.json'
+        nav.write_text(json.dumps({'schema': 'codeclew-markdown-navigation/1',
+            'home': {'title': 'Calculation', 'target': 'calculate.md'},
+            'services': [{'id': 'owned', 'title': 'Calculator', 'overview': 'calculate.md',
+                          'pages': ['calculate.md'], 'data': [], 'systems': ['example'],
+                          'starts': [{'title': 'Calculate', 'kind': 'http', 'summary': 'Calculate a result.',
+                                      'target': 'calculate.md#handler'}]}], 'routes': []}))
+        renderer = Path(os.environ["CODECLEW_MARKDOWN_RENDERER"]).resolve() / 'render.mjs'
+        self.command.write_text(json.dumps(['node', str(renderer), '{input}', '{output}', '--navigation', str(nav)]))
+        sequence = {'title': 'Calculation', 'participants': [
+            {'id': 'client', 'title': 'Client'},
+            {'id': 'calculate', 'title': 'Ledger.Calculate', 'target': 'calculate.md#handler'},
+            {'id': 'double', 'title': 'Double'}], 'steps': [
+            {'from': 'client', 'to': 'calculate', 'kind': 'call', 'label': 'Request calculation'},
+            {'from': 'calculate', 'to': 'double', 'kind': 'call', 'label': 'Invoke `Double(4)`'},
+            {'from': 'double', 'to': 'calculate', 'kind': 'return', 'label': 'Return the value'}]}
+
+        def finish(label, text):
+            input_root = self.compose({'pages': [{'page': 'calculate.md', 'fragments': [{
+                'id': 'calculation', 'text': '# Calculation\n\n## Handler\n\n' + text + '\n',
+                'evidence': [cite]}]}]})
+            folder = self.root / label
+            result = E['finalize'](input_root, [manifest], self.command, folder, source_footers=True,
+                                   require_sequences=True)
+            return result, folder
+
+        malformed = '```clew-sequence\n{bad}\n```\n'
+        missing, _ = finish('malformed-only', malformed)
+        self.assertEqual((missing['status'], missing['stage'], missing['stageStatus']),
+                         ('FINALIZATION_FAILED', 'sequences', 'REQUIRED_SEQUENCE_MISSING'))
+        output, folder = finish('with-diagram', malformed + '\n```clew-sequence\n' + json.dumps(sequence) + '\n```\n')
+        self.assertEqual(output['status'], 'CHECKED_PAGES_FINALIZED', output)
+        self.assertEqual(output['sequences']['pages'], {'calculate.html': 1})
+        html = (folder / output['renderedRoot'] / 'calculate.html').read_text()
+        self.assertIn('data-rich-block-type="detailsContent"', html)
+        self.assertIn('class="sequence-json-warning"', html)
+        self.assertIn('class="sequence-evidence" href="#clew-source-0-0"', html)
+        self.assertIn('id="clew-source-0-0"', html)
+        bundle = folder / output['sourceFooterBundle']
+        witness = json.loads(bundle.read_text())
+        witness['pages'][0]['markdownDigest'] = 'sha256:' + '0' * 64
+        bundle.write_text(json.dumps(witness))
+        rerender = subprocess.run(['node', str(renderer),
+            str((folder / output['checkedIndex']).parent / 'markdown'), str(self.root / 'tampered'),
+            '--navigation', str(nav), '--sources', str(bundle)], capture_output=True, text=True)
+        self.assertNotEqual(rerender.returncode, 0)
+        self.assertIn('Invalid source footer', rerender.stderr)
+        self.assertFalse((self.root / 'tampered').exists())
 
 
 if __name__ == '__main__':

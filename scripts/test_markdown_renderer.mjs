@@ -10,7 +10,7 @@ import {promisify} from 'node:util';
 import {resolve} from 'node:path';
 const rendererRoot=pathToFileURL(resolve(process.env.CODECLEW_MARKDOWN_RENDERER)+'/');
 const {renderDirectory}=await import(new URL('render.mjs',rendererRoot));
-const {validateNavigation}=await import(new URL('navigation.mjs',rendererRoot));
+const {validateDraftNavigation,validateNavigation}=await import(new URL('navigation.mjs',rendererRoot));
 const {validateSequence,renderSequence}=await import(new URL('sequence.mjs',rendererRoot));
 
 test('CLI through a symlinked entrypoint produces the requested export',async()=>{
@@ -124,7 +124,8 @@ test('authored sequences render every step with explicit timing, conditions and 
    const html=await readFile(join(a,'post.html'),'utf8');assert.equal(html,await readFile(join(b,'post.html'),'utf8'));
    assert.doesNotMatch(html,/language-clew-sequence|<pre>/);assert.match(html,/<figure class="clew-sequence">/);
    assert.match(html,/class="sequence-message await"/);assert.match(html,/class="sequence-message return reverse"/);
-   assert.match(html,/class="sequence-text" open/);assert.match(html,/href="stock.html"/);assert.match(html,/href="post.html#check"/);
+   assert.match(html,/<details class="sequence-text" open><summary>Steps<\/summary><div data-rich-block-type="detailsContent"><ol>/);
+   assert.match(html,/href="stock.html"/);assert.match(html,/href="post.html#check"/);
    assert.match(html,/<div class="sequence-actors"><span>Client<\/span><span><a href="post.html#handler">Controller.post<\/a>/);
    assert.match(html,/<a href="#clew-sequence-1-step-2-detail">2\. Hand off<\/a>/);
    assert.match(html,/<li id="clew-sequence-1-step-2">[\s\S]*?<a href="post.html#check">Start a check<\/a>/);
@@ -136,7 +137,9 @@ test('authored sequences render every step with explicit timing, conditions and 
   }
   await renderDirectory(input,join(root,'ru'),{language:'ru'});
   const words=JSON.parse(await readFile(new URL('assets/ru.json',rendererRoot),'utf8'));
-  assert.ok((await readFile(join(root,'ru/post.html'),'utf8')).includes(words.sequence.await));
+  const localized=await readFile(join(root,'ru/post.html'),'utf8');
+  assert.ok(localized.includes(words.sequence.await));
+  assert.ok(localized.includes('<summary>'+words.sequence.steps+'</summary><div data-rich-block-type="detailsContent"><ol>'));
  }finally{await rm(root,{recursive:true,force:true})}
 });
 
@@ -185,8 +188,38 @@ test('sequence schema rejects ambiguity, invented kinds and broken destinations 
    await assert.rejects(renderDirectory(input,join(root,'output')),/page does not exist|anchor missing/);
    await assert.rejects(readFile(join(root,'output/post.html')));
   }
-  await writeFile(join(input,'post.md'),'```clew-sequence\n{bad}\n```');
-  await assert.rejects(renderDirectory(input,join(root,'bad-json')),/Invalid clew-sequence JSON/);
+  const invalid=sequence();invalid.steps[0].from='no-such-participant';
+  await writeFile(join(input,'post.md'),'```clew-sequence\n{bad}\n```\n\n```clew-sequence\n'+JSON.stringify(invalid)+'\n```');
+  await assert.rejects(renderDirectory(input,join(root,'bad-schema')),/Invalid sequence.*unknown participant/);
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
+test('a malformed sequence fence keeps literal code, later diagrams and every page',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'clew-sequence-fallback-'));
+ try{
+  const input=join(root,'input');await mkdir(input);
+  const bad='{"bad":"</code><script>1</script> &amp; href="stock.md"';
+  const fence=(tag,value)=>'```'+tag+'\n'+value+'\n```\n\n';
+  const page='# Entry\n\n## Handler\n\n'+fence('clew-sequence',bad)
+   +fence('clew-sequence',JSON.stringify(sequence()))+fence('json','{"bad":}')+'## Check\n\nProse after both diagrams.\n';
+  await writeFile(join(input,'post.md'),page);
+  await writeFile(join(input,'stock.md'),'# Stock\n\nA second page.');
+  const words=JSON.parse(await readFile(new URL('assets/ru.json',rendererRoot),'utf8'));
+  for(const [language,warning] of [['en','because its JSON is invalid'],['ru',words.sequence.invalidJson]]){
+   const output=join(root,language);
+   const result=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('render.mjs',rendererRoot)),
+    input,output,'Entries','--lang',language]);
+   assert.deepEqual(JSON.parse(result.stdout).files,['post.md','stock.md']);
+   const html=await readFile(join(output,'post.html'),'utf8');
+   assert.ok(html.includes(warning));
+   assert.ok(html.includes('<pre><code class="language-clew-sequence">{&quot;bad&quot;:&quot;&lt;/code&gt;&lt;script&gt;1&lt;/script&gt; &amp;amp; href=&quot;stock.md&quot;</code></pre>'));
+   assert.doesNotMatch(html,/<script>1<\/script>/);
+   assert.ok(html.includes('<pre><code class="language-json">{&quot;bad&quot;:}'));
+   assert.equal([...html.matchAll(/<figure class="clew-sequence">/g)].length,1);
+   assert.match(html,/id="clew-sequence-1-step-1"/);
+   assert.ok(html.includes('Prose after both diagrams.'));
+   assert.ok((await readFile(join(output,'stock.html'),'utf8')).includes('A second page.'));
+  }
  }finally{await rm(root,{recursive:true,force:true})}
 });
 
@@ -236,6 +269,50 @@ const navigationPages=[
  {file:'data.md',html:'<h1>Fields</h1>'},{file:'notes.md',html:'<h1>Notes</h1>'},
  {file:'journey.md',html:'<h2 id="entry">Entry</h2>'},{file:'index.md',html:'<h1>Appendix</h1>'}
 ];
+
+test('all navigation readers preserve only array-valued optional systems metadata',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'clew-navigation-systems-'));
+ try{
+  const input=join(root,'input'),config=join(root,'navigation.json');
+  await mkdir(input);
+  for(const p of navigationPages)await writeFile(join(input,p.file),p.html+'\n');
+  const files=navigationPages.map(p=>p.file);
+  const invalid=/Invalid navigation \/services\/0\/systems: expected array/;
+  const cases=[
+   ['omitted',undefined],['empty',[]],['one',['example']],['opaque',[{},'work.md',null]],
+   ['null',null,invalid],['scalar','example',invalid],['object',{},invalid],
+   ['unknown',[],/Invalid navigation \/services\/0: unknown property/,s=>s.extra=true],
+   ['missing',[],/Invalid navigation \/services\/0\/starts\/0\/target: page does not exist/,s=>s.starts[0].target='missing.md']
+  ];
+  let baseline;
+  for(const [name,systems,diagnostic,change] of cases){
+   const value=fixtureNavigation(),service=value.services[0];
+   if(systems!==undefined)service.systems=systems;
+   change?.(service);
+   const validators=[()=>validateDraftNavigation(value,files),()=>validateNavigation(value,navigationPages)];
+   for(const validate of validators){
+    if(diagnostic)assert.throws(validate,diagnostic,name);
+    else{
+     const [retained]=validate().services;
+     assert.equal(Object.hasOwn(retained,'systems'),systems!==undefined,name);
+     assert.deepEqual(retained.systems,systems,name);
+    }
+   }
+   await writeFile(config,JSON.stringify(value));
+   const output=join(root,name);
+   const cli=promisify(execFile)(process.execPath,[fileURLToPath(new URL('render.mjs',rendererRoot)),input,output,'--navigation',config]);
+   if(diagnostic){
+    await assert.rejects(cli,error=>diagnostic.test(error.stderr),name);
+    await assert.rejects(readFile(join(output,'hub.html')),name);
+   }else{
+    await cli;
+    const pages=await Promise.all(files.map(file=>readFile(join(output,file.replace(/\.md$/,'.html')))));
+    baseline??=pages;
+    assert.deepEqual(pages,baseline,name);
+   }
+  }
+ }finally{await rm(root,{recursive:true,force:true})}
+});
 
 test('explicit generic navigation preserves content, roles, ownership and fallback destinations',async()=>{
  const root=await mkdtemp(join(tmpdir(),'clew-navigation-'));
