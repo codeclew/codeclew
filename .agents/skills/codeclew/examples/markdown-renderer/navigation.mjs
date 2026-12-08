@@ -53,7 +53,8 @@ function navigation(value,pages,resolve){
  object(value.home,'/home',['title','target']);const home=link(value.home,'/home');
  const owners=new Map(),serviceIds=new Set();
  const services=array(value.services,'/services').map((s,i)=>{
-  const path='/services/'+i;object(s,path,['id','title','overview','pages','starts','data']);label(s.id,path+'/id');label(s.title,path+'/title');
+  const path='/services/'+i;object(s,path,['id','title','overview','pages','starts','data','systems']);label(s.id,path+'/id');label(s.title,path+'/title');
+  if(Object.hasOwn(s,'systems'))array(s.systems,path+'/systems');
   need(!serviceIds.has(s.id),path+'/id','duplicate service');serviceIds.add(s.id);
   const files=array(s.pages,path+'/pages').map((f,j)=>{const t=target(f,path+'/pages/'+j);need(!t.fragment,path+'/pages/'+j,'page ownership cannot contain anchor');need(!owners.has(f),path+'/pages/'+j,'duplicate page ownership');owners.set(f,s.id);return f});
   const overview=target(s.overview,path+'/overview');need(!overview.fragment&&files.includes(overview.file),path+'/overview','overview must be an owned page');

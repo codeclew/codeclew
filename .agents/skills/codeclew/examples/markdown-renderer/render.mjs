@@ -11,6 +11,7 @@ import {loadSources,withSourceFooter,sourcesStyle,sourcesScript} from './sources
 const require=createRequire(import.meta.url);
 const {marked}=await import(pathToFileURL(require.resolve('marked')));
 const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const invalidSequenceJson='Could not read the sequence diagram because its JSON is invalid. The original block follows.';
 
 function displayEntryLabel(labels,target,text){
  const entry=labels?.[target?.replace(/\.(?:html|md)#(?:handler|behavior)$/u,'.md#handler')];
@@ -32,7 +33,12 @@ function renderMarkdown(markdown,sequences,words,file,entryLabel,presentation){
  const code=renderer.code.bind(renderer);
  renderer.code=token=>{
   if(token.lang?.trim()!=='clew-sequence')return code(token);
-  let value;try{value=JSON.parse(token.text)}catch{throw new Error('Invalid clew-sequence JSON')}
+  let value;
+  try{value=JSON.parse(token.text)}
+  catch(error){
+   if(!(error instanceof SyntaxError))throw error;
+   return `<p class="sequence-json-warning">${escape(words?.invalidJson??invalidSequenceJson)}</p>\n<pre><code class="language-clew-sequence">${escape(token.text).replaceAll('>','&gt;')}</code></pre>\n`;
+  }
   const html=renderSequence(value,words,entryLabel,{...presentation,id:prefix+'-'+(++diagram)});sequences.push(value);return html;
  };
  let html=marked.parse(markdown,{gfm:true,renderer});

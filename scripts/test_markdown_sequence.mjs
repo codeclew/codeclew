@@ -5,11 +5,14 @@ import {readFile} from 'node:fs/promises';
 import {drawSequence,renderSequence} from '../skills/codeclew/examples/markdown-renderer/sequence.mjs';
 const fixture=JSON.parse(await readFile(new URL('./fixtures/human-http-reader/self-steps.json',import.meta.url),'utf8'));
 
-test('stock figure markup and CSS match the v0.15.6 bundled renderer',async()=>{
+test('stock figure keeps the original markup and CSS inside the new disclosure structure',async()=>{
  const sha=value=>createHash('sha256').update(value).digest('hex');
  const css=await readFile(new URL('../skills/codeclew/examples/markdown-renderer/assets/sequence.css',import.meta.url));
  // The tagged renderer at 848f3c813519 produced this fixture output.
- assert.equal(sha(drawSequence(fixture)),'24782752b398fe55c616d151f6662da19b1bf518b09a9f9dbd83474be48f7c34');
+ const figure=drawSequence(fixture);
+ assert.match(figure,/<summary>Steps<\/summary><div data-rich-block-type="detailsContent"><ol>/);
+ const original=figure.replace('<div data-rich-block-type="detailsContent"><ol>','<ol>').replace('</ol></div></details>','</ol></details>');
+ assert.equal(sha(original),'24782752b398fe55c616d151f6662da19b1bf518b09a9f9dbd83474be48f7c34');
  assert.equal(sha(css),'73116d5b1e5244a9f3f037f3bbb2d55f464728be403677d2771f9d7a5bcbf914');
 });
 
@@ -94,6 +97,7 @@ test('projected systems keep source branches, a required wait and an independent
  for(const figure of figures){
   assert.match(figure,/<p class="sequence-participants">/);
   assert.match(figure,/<\/div><\/div><\/div><details class="sequence-text" open>/);
+  assert.match(figure,/<summary>Steps<\/summary><div data-rich-block-type="detailsContent"><ol(?: start="\d+")?>/);
  }
  const firstCount=[...figures[0].matchAll(/class="sequence-row"/g)].length;
  assert.ok(figures[1].includes('<ol start="'+(firstCount+1)+'">'));

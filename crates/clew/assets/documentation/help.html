@@ -1,2 +1,46 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Write documentation from saved evidence</title><main><h1>Write documentation from saved evidence</h1><ol><li>Register and capture a service, or reuse its saved snapshot.</li><li>Read Work context, sources, contracts and limitations.</li><li>Author the original with the requested sequence, effects and failures.</li><li>Use the packaged skill to compose, bind and finalize checked human HTML.</li></ol><p>Use the packaged Markdown renderer. Preserve originals, citation manifests and the complete export.</p><p><a href="runbooks.html">Recovery and updates</a></p></main></html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Write documentation from saved evidence</title>
+<main>
+<h1>Write documentation from saved evidence</h1>
+<ol>
+  <li>Register and capture a service, or reuse its saved snapshot.</li>
+  <li>Read Work context, sources, contracts and limitations.</li>
+  <li>Author the original with the requested sequence, effects and failures.</li>
+  <li>Use the packaged skill to compose, bind and finalize checked human HTML.</li>
+</ol>
+<section id="markdown-renderer">
+<h2>Install and run the Markdown renderer</h2>
+<p>Run these commands from the initialized documentation root with Node.js 20 or
+later and npm. Put your authored Markdown files in <code>authored</code>, or
+substitute the directory that holds them. The first-document packet supplies
+evidence for those pages.</p>
+<pre><code>(
+  set -e
+  mkdir -p .local-tools
+  skill_project=.
+  clew skill install --agent codex --project "$skill_project"
+  renderer=$(mktemp -d .local-tools/renderer.XXXXXX)
+  cp -R "$skill_project/.agents/skills/codeclew/examples/markdown-renderer/." "$renderer/"
+  npm ci --prefix "$renderer" --ignore-scripts --no-audit --no-fund
+  preview=$(mktemp -d .local-tools/preview.XXXXXX)
+  node "$renderer/render.mjs" authored "$preview/html" "Project documentation" --lang en
+  printf 'Renderer: %s\nHTML: %s\n' "$renderer/render.mjs" "$preview/html"
+)</code></pre>
+<p>On repeat runs, an identical project skill returns <code>CURRENT</code>. To
+use a newer renderer, run the block with the newer installed <code>clew</code>.
+If your project skill is older or locally edited, replace <code>skill_project=.</code>
+in the block with <code>skill_project=$(mktemp -d .local-tools/skill.XXXXXX)</code>
+to install into a fresh staging project. Each run creates a fresh renderer and
+HTML directory. Keep your prior copy and review or carry forward any local
+settings before switching the renderer command.</p>
+<p>For checked HTML, follow the installed skill's
+<code>references/compose-original.md</code>. Supply the new <code>render.mjs</code>
+path in the trusted renderer command. Use the checked finalize workflow with
+<code>--require-sequences</code> and a navigation manifest when diagrams are
+required. Preserve originals, citation manifests and previous exports.</p>
+</section>
+<p><a href="runbooks.html">Recovery and updates</a></p>
+</main></html>

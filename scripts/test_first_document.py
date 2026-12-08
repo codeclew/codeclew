@@ -84,6 +84,9 @@ class FirstDocumentTest(unittest.TestCase):
             self.assertIn("What returns?", packet)
             self.assertIn("return 1", packet)
             self.assertIn("reader_export_check.py finalize", packet)
+            self.assertIn("docs/help.html#markdown-renderer", packet)
+            self.assertEqual(json.loads((second / "result.json").read_text())["rendererGuide"],
+                             (root.resolve() / "docs/help.html").as_uri() + "#markdown-renderer")
             self.assertEqual(sum(call[:2] == ("work", "read-part") for call in calls), 2)
 
     def test_different_existing_registration_stops_before_mutation(self):

@@ -253,7 +253,7 @@ impl Repository {
                 .as_bytes(),
             )?;
         }
-        let instructions = "# Documentation ownership\n\nUse clew docs commands to register services, capture evidence and read saved Work.\nBind relocated checkouts with clew docs bind. Reuse saved snapshots when available;\nrun clew docs check only for initial capture or an authorized evidence refresh.\nFor documentation, author original.json or Markdown from the retained evidence,\nthen use the packaged skill's page_citations.py compose/update-original/bind and\nreader_export_check.py finalize with its Markdown renderer. This is the supported\ndocument publication path; no native proposal, page or coordinator writer remains.\nExplain inputs, sequence, contracts, effects, failures and outcomes with source\nreferences. Preserve asynchronous and declared boundaries and all limitations.\nSyntax/declarations are not compiler or runtime proof. Read pagination and\ncontinuations fully before claiming coverage. Keep user originals, notes, source\nbindings, caches, execution accounts and immutable history. Old exports remain\nreadable; regenerate only from explicitly authored originals via the human path.\nFor a failed Check collect supported diagnostics before retrying capture.\nTransfer source fragments or logs only within the user's sharing authorization.\n";
+        let instructions = "# Documentation ownership\n\nUse clew docs commands to register services, capture evidence and read saved Work.\nBind relocated checkouts with clew docs bind. Reuse saved snapshots when available;\nrun clew docs check only for initial capture or an authorized evidence refresh.\nFor documentation, author original.json or Markdown from the retained evidence,\nthen use the packaged skill's page_citations.py compose/update-original/bind and\nreader_export_check.py finalize with its Markdown renderer. This is the supported\ndocument publication path; no native proposal, page or coordinator writer remains.\nOpen docs/help.html#markdown-renderer for the renderer install, preview and update\ncommands. Run them from this documentation root with Node.js 20 or later.\nExplain inputs, sequence, contracts, effects, failures and outcomes with source\nreferences. Preserve asynchronous and declared boundaries and all limitations.\nSyntax/declarations are not compiler or runtime proof. Read pagination and\ncontinuations fully before claiming coverage. Keep user originals, notes, source\nbindings, caches, execution accounts and immutable history. Old exports remain\nreadable; regenerate only from explicitly authored originals via the human path.\nFor a failed Check collect supported diagnostics before retrying capture.\nTransfer source fragments or logs only within the user's sharing authorization.\n";
         let instructions_path = if repo.path("AGENTS.md")?.exists() {
             "AGENTS.codeclew-docs.md"
         } else {
@@ -1605,12 +1605,30 @@ mod tests {
         assert!(help.status.success(), "{:?}", help);
         assert!(fs::read_to_string(script).unwrap().contains("def main():"));
         assert!(Path::new(initialized["help"].as_str().unwrap()).is_file());
+        assert!(
+            fs::read_to_string(root.join("AGENTS.md"))
+                .unwrap()
+                .contains("docs/help.html#markdown-renderer")
+        );
+        let help_path = root.join("docs/help.html");
         assert!(!root.join("docs/index.html").exists());
+        assert!(!root.join(".local-tools").exists());
+        assert!(!root.join(".agents").exists());
         fs::write(script, "My customized starter\n").unwrap();
+        fs::write(&help_path, "My renderer instructions\n").unwrap();
+        fs::write(root.join("docs/index.html"), "My authored page\n").unwrap();
         Repository::init(&root, "Architecture").unwrap();
         assert_eq!(
             fs::read_to_string(script).unwrap(),
             "My customized starter\n"
+        );
+        assert_eq!(
+            fs::read_to_string(help_path).unwrap(),
+            "My renderer instructions\n"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("docs/index.html")).unwrap(),
+            "My authored page\n"
         );
     }
 

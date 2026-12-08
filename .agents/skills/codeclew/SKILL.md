@@ -37,6 +37,9 @@ For a new full documentation set, fill a bounded runner job with
 Use the installed skill's `prepare` and `run` commands to assemble originals
 and check local HTML with the packaged renderer. A new repository first needs
 [registration and capture](references/service-documentation.md#start-or-recover).
+For manual preview inside a documentation root, open its
+`docs/help.html#markdown-renderer` or follow the
+[packaged renderer setup](examples/markdown-renderer/README.md).
 For an update, locate the previous checked export and its original, bound index
 and citation manifests. Preserve agreed edits and revise only the requested
 fragments. Completion requires the requested pages and sequences, checked
