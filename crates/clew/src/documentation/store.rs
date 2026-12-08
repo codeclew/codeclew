@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub const MAX_RECORD: u64 = 128 * 1024 * 1024;
 pub const MAX_RECORDS: usize = 1024;
+const DOCS_HELP: &str = include_str!("../../assets/documentation/help.html");
 
 #[path = "narrative_input.rs"]
 mod narrative_input;
@@ -253,20 +254,8 @@ impl Repository {
                 .as_bytes(),
             )?;
         }
-        let instructions = "# Documentation ownership\n\nUse clew docs commands to register services, capture evidence and read saved Work.\nBind relocated checkouts with clew docs bind. Reuse saved snapshots when available;\nrun clew docs check only for initial capture or an authorized evidence refresh.\nFor documentation, author original.json or Markdown from the retained evidence,\nthen use the packaged skill's page_citations.py compose/update-original/bind and\nreader_export_check.py finalize with its Markdown renderer. This is the supported\ndocument publication path; no native proposal, page or coordinator writer remains.\nOpen docs/help.html#markdown-renderer for the renderer install, preview and update\ncommands. Run them from this documentation root with Node.js 20 or later.\nExplain inputs, sequence, contracts, effects, failures and outcomes with source\nreferences. Preserve asynchronous and declared boundaries and all limitations.\nSyntax/declarations are not compiler or runtime proof. Read pagination and\ncontinuations fully before claiming coverage. Keep user originals, notes, source\nbindings, caches, execution accounts and immutable history. Old exports remain\nreadable; regenerate only from explicitly authored originals via the human path.\nFor a failed Check collect supported diagnostics before retrying capture.\nTransfer source fragments or logs only within the user's sharing authorization.\n";
-        let instructions_path = if repo.path("AGENTS.md")?.exists() {
-            "AGENTS.codeclew-docs.md"
-        } else {
-            "AGENTS.md"
-        };
-        if !repo.path(instructions_path)?.exists() {
-            repo.atomic(instructions_path, instructions.as_bytes())?;
-        }
         for (name, content) in [
-            (
-                "docs/help.html",
-                include_str!("../../assets/documentation/help.html"),
-            ),
+            ("docs/help.html", DOCS_HELP),
             (
                 "docs/runbooks.html",
                 include_str!("../../assets/documentation/runbooks.html"),
@@ -296,6 +285,18 @@ impl Repository {
                 repo.atomic(name, content.as_bytes())?;
             }
         }
+        let renderer_guide = repo.renderer_guide()?;
+        let instructions = format!(
+            "# Documentation ownership\n\nUse clew docs commands to register services, capture evidence and read saved Work.\nBind relocated checkouts with clew docs bind. Reuse saved snapshots when available;\nrun clew docs check only for initial capture or an authorized evidence refresh.\nFor documentation, author original.json or Markdown from the retained evidence,\nthen use the packaged skill's page_citations.py compose/update-original/bind and\nreader_export_check.py finalize with its Markdown renderer. This is the supported\ndocument publication path; no native proposal, page or coordinator writer remains.\nOpen {renderer_guide}#markdown-renderer for the renderer install, preview and update\ncommands. Run them from this documentation root with Node.js 20 or later.\nExplain inputs, sequence, contracts, effects, failures and outcomes with source\nreferences. Preserve asynchronous and declared boundaries and all limitations.\nSyntax/declarations are not compiler or runtime proof. Read pagination and\ncontinuations fully before claiming coverage. Keep user originals, notes, source\nbindings, caches, execution accounts and immutable history. Old exports remain\nreadable; regenerate only from explicitly authored originals via the human path.\nFor a failed Check collect supported diagnostics before retrying capture.\nTransfer source fragments or logs only within the user's sharing authorization.\n"
+        );
+        let instructions_path = if repo.path("AGENTS.md")?.exists() {
+            "AGENTS.codeclew-docs.md"
+        } else {
+            "AGENTS.md"
+        };
+        if !repo.path(instructions_path)?.exists() {
+            repo.atomic(instructions_path, instructions.as_bytes())?;
+        }
         let first_document = repo.path("examples/first-document.py")?;
         let starter_command = format!(
             "python3 '{}' capture --help",
@@ -304,9 +305,62 @@ impl Repository {
         Ok(
             json!({"schema":"codeclew-docs-init/1.0", "status":"READY", "inputDigest":repo.input_digest()?,
                 "help":repo.path("docs/help.html")?, "runbooks":repo.path("docs/runbooks.html")?,
-                "firstDocument":first_document,
+                "firstDocument":first_document, "rendererGuide":repo.path(&renderer_guide)?,
                 "nextAction":format!("Run {starter_command} to prepare a source-bound first overview without model calls.")}),
         )
+    }
+
+    /// Older roots retain their shipped or edited help. Use a fresh sibling
+    /// so both the init result and new instructions lead to the current guide.
+    fn renderer_guide(&self) -> Result<String, ClewError> {
+        fn matches_help(path: &Path, metadata: &fs::Metadata) -> bool {
+            if !metadata.is_file() || metadata.len() != DOCS_HELP.len() as u64 {
+                return false;
+            }
+            let mut text = Vec::new();
+            File::open(path)
+                .and_then(|file| file.take(DOCS_HELP.len() as u64 + 1).read_to_end(&mut text))
+                .is_ok()
+                && text == DOCS_HELP.as_bytes()
+        }
+
+        let help = self.path("docs/help.html")?;
+        if matches_help(&help, &fs::symlink_metadata(&help).map_err(io_error)?) {
+            return Ok("docs/help.html".into());
+        }
+
+        let directory = self.path("docs")?;
+        let mut number = 1_u64;
+        loop {
+            let name = if number == 1 {
+                "help.codeclew.html".into()
+            } else {
+                format!("help.codeclew-{number}.html")
+            };
+            number += 1;
+            let path = directory.join(&name);
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if matches_help(&path, &metadata) => {
+                    return Ok(format!("docs/{name}"));
+                }
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(io_error(error)),
+            }
+            let mut temp = tempfile::NamedTempFile::new_in(&directory).map_err(io_error)?;
+            temp.write_all(DOCS_HELP.as_bytes()).map_err(io_error)?;
+            temp.as_file().sync_all().map_err(io_error)?;
+            match temp.persist_noclobber(&path) {
+                Ok(_) => {
+                    File::open(&directory)
+                        .and_then(|file| file.sync_all())
+                        .map_err(io_error)?;
+                    return Ok(format!("docs/{name}"));
+                }
+                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(io_error(error)),
+            }
+        }
     }
 
     pub fn open(root: &Path) -> Result<Self, ClewError> {
@@ -1611,6 +1665,10 @@ mod tests {
                 .contains("docs/help.html#markdown-renderer")
         );
         let help_path = root.join("docs/help.html");
+        assert_eq!(
+            initialized["rendererGuide"].as_str(),
+            initialized["help"].as_str()
+        );
         assert!(!root.join("docs/index.html").exists());
         assert!(!root.join(".local-tools").exists());
         assert!(!root.join(".agents").exists());
@@ -1630,6 +1688,43 @@ mod tests {
             fs::read_to_string(root.join("docs/index.html")).unwrap(),
             "My authored page\n"
         );
+    }
+
+    #[test]
+    fn initialization_links_to_current_renderer_help_on_an_existing_root() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        Repository::init(root, "Legacy docs").unwrap();
+        let old_files = [
+            ("AGENTS.md", "Owner instructions\n"),
+            ("docs/help.html", "<h1>Earlier help</h1>\n"),
+            ("docs/help.codeclew.html", "<h1>My own preview guide</h1>\n"),
+            ("examples/first-document.py", "# Owner starter\n"),
+            ("docs/index.html", "<h1>My authored page</h1>\n"),
+        ];
+        for (file, contents) in old_files {
+            fs::write(root.join(file), contents).unwrap();
+        }
+
+        let initialized = Repository::init(root, "Legacy docs").unwrap();
+        let guide = root.join("docs/help.codeclew-2.html");
+        assert_eq!(
+            Path::new(initialized["rendererGuide"].as_str().unwrap()),
+            guide.canonicalize().unwrap()
+        );
+        assert_eq!(fs::read_to_string(guide).unwrap(), DOCS_HELP);
+        assert!(
+            fs::read_to_string(root.join("AGENTS.codeclew-docs.md"))
+                .unwrap()
+                .contains("docs/help.codeclew-2.html#markdown-renderer")
+        );
+        assert_eq!(
+            Repository::init(root, "Legacy docs").unwrap()["rendererGuide"],
+            initialized["rendererGuide"]
+        );
+        for (file, contents) in old_files {
+            assert_eq!(fs::read_to_string(root.join(file)).unwrap(), contents);
+        }
     }
 
     #[test]
