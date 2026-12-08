@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.24
+
+- Link fresh and existing documentation roots to Markdown renderer setup and
+  updates while preserving local instructions, starters, and renderer copies.
+- Keep the rest of a page readable when a sequence fence contains malformed
+  JSON. Complete diagrams remain required in strict checked exports.
+- Preserve optional service `systems` arrays as navigation metadata and keep
+  sequence steps in an explicit disclosure content container.
+
 ## 0.15.23
 
 - Run installed Java evidence qualification under the release builder's private
