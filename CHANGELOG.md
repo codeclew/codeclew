@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.25
+
+- Select derived build output mounts from the admitted Maven or Gradle project.
+  Maven repositories can retain infrastructure files under `build/` while
+  disposable `target/` outputs remain protected against overlapping inputs.
+
 ## 0.15.24
 
 - Link fresh and existing documentation roots to Markdown renderer setup and

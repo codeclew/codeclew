@@ -201,26 +201,34 @@ pub(crate) fn extract_java_models_with_settings_and_diagnostics(
     {
         return Err(invalid("Java compilation selection contains a duplicate"));
     }
-    let gradle = repository.join("gradlew").is_file()
-        && (repository.join("settings.gradle").is_file()
-            || repository.join("settings.gradle.kts").is_file());
-    let maven = repository.join("pom.xml").is_file();
-    match (gradle, maven) {
-        (true, false) if settings.is_none() => selectors
+    match detect_java_build_system(&repository)? {
+        JavaBuildSystem::Gradle if settings.is_none() => selectors
             .iter()
             .map(|selector| extract_gradle(&repository, selector, gradle_properties))
             .collect(),
-        (true, false) => Err(invalid("--maven-settings requires a Java Maven project")),
-        (false, true) if gradle_properties.is_some() => {
+        JavaBuildSystem::Gradle => Err(invalid("--maven-settings requires a Java Maven project")),
+        JavaBuildSystem::Maven if gradle_properties.is_some() => {
             Err(invalid("Gradle property authority requires a Gradle model"))
         }
-        (false, true) => extract_maven_batch(
+        JavaBuildSystem::Maven => extract_maven_batch(
             &repository,
             &selectors,
             settings,
             debug_output,
             extra_annotation_processors,
         ),
+    }
+}
+
+/// Choose the build system before reserving disposable outputs or extracting a model.
+pub(crate) fn detect_java_build_system(repository: &Path) -> Result<JavaBuildSystem, ClewError> {
+    let gradle = repository.join("gradlew").is_file()
+        && (repository.join("settings.gradle").is_file()
+            || repository.join("settings.gradle.kts").is_file());
+    let maven = repository.join("pom.xml").is_file();
+    match (gradle, maven) {
+        (true, false) => Ok(JavaBuildSystem::Gradle),
+        (false, true) => Ok(JavaBuildSystem::Maven),
         (true, true) => Err(unsupported(
             "Java build authority is ambiguous between Gradle and Maven",
         )),

@@ -6,6 +6,7 @@ use crate::adapter_v2::{
 use crate::canonical;
 use crate::cas::{CasObject, CasStore};
 use crate::error::{ClewError, ErrorCode};
+use crate::java_project_model::{JavaBuildSystem, detect_java_build_system};
 use crate::kotlin_engine::{KOTLIN_ADAPTER_CONTRACT_ID, KotlinSemanticEngine};
 use crate::repository_snapshot::{
     RepositoryInputSnapshot, capture, capture_ignoring_derived_mounts,
@@ -396,8 +397,25 @@ impl ProjectNativeKotlinWorkspace {
         operational_timing.materialization_micros = Some(elapsed_micros(materialization_started));
         preparation_profile.materializations += 1;
         let derived_mount_started = Instant::now();
-        let derived_mounts =
-            mount_project_derived_state(&attempt_path, &repo, snapshot, contained_outputs)?;
+        let build_system = if language == "java" {
+            detect_java_build_system(&repo)?
+        } else if fs::symlink_metadata(repo.join("pom.xml")).is_ok_and(|m| m.is_file())
+            && !fs::symlink_metadata(repo.join("gradlew")).is_ok_and(|m| m.is_file())
+        {
+            // The Kotlin worker selects Maven using these same root markers.
+            JavaBuildSystem::Maven
+        } else {
+            // Preserve Gradle workspace preparation and leave unsupported or
+            // ambiguous Kotlin project configuration to the existing worker.
+            JavaBuildSystem::Gradle
+        };
+        let derived_mounts = mount_project_derived_state(
+            &attempt_path,
+            &repo,
+            snapshot,
+            build_system,
+            contained_outputs,
+        )?;
         operational_timing.derived_mount_micros = Some(elapsed_micros(derived_mount_started));
         preparation_profile.derived_mount_sets += 1;
         preparation_profile.workspace_set_authority_digest = workspace_set_authority_digest;
@@ -941,23 +959,29 @@ fn mount_project_derived_state(
     attempt_root: &std::path::Path,
     repo: &std::path::Path,
     snapshot: &RepositoryInputSnapshot,
+    build_system: JavaBuildSystem,
     contained_outputs: bool,
 ) -> Result<Vec<DerivedStateMount>, ClewError> {
-    let mut mounts = std::collections::BTreeSet::from([
-        std::path::PathBuf::from(".gradle"),
-        std::path::PathBuf::from("build"),
-    ]);
-    for entry in &snapshot.index {
+    let mut mounts = match build_system {
+        JavaBuildSystem::Gradle => BTreeSet::from([
+            std::path::PathBuf::from(".gradle"),
+            std::path::PathBuf::from("build"),
+        ]),
+        JavaBuildSystem::Maven => BTreeSet::from([std::path::PathBuf::from("target")]),
+    };
+    for entry in &snapshot.worktree {
         let path = std::path::Path::new(&entry.path);
         let file = path.file_name().and_then(|value| value.to_str());
         let Some(parent) = path.parent() else {
             continue;
         };
-        match file {
-            Some("build.gradle" | "build.gradle.kts") => {
+        match (build_system, file) {
+            (JavaBuildSystem::Gradle, Some("build.gradle" | "build.gradle.kts"))
+                if repo.join(path).is_file() =>
+            {
                 mounts.insert(parent.join("build"));
             }
-            Some("pom.xml") => {
+            (JavaBuildSystem::Maven, Some("pom.xml")) if repo.join(path).is_file() => {
                 mounts.insert(parent.join("target"));
             }
             _ => {}
@@ -983,7 +1007,16 @@ fn mount_project_derived_state(
     {
         for relative in &mounts {
             let mount = repo.join(relative);
-            if fs::symlink_metadata(&mount).is_ok() {
+            // A missing tracked file is still an input. A derived mount must not
+            // replace it, an ancestor, or a directory containing it.
+            let overlaps_input = snapshot
+                .index
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .chain(snapshot.worktree.iter().map(|entry| entry.path.as_str()))
+                .map(Path::new)
+                .any(|input| input.starts_with(relative) || relative.starts_with(input));
+            if overlaps_input || fs::symlink_metadata(&mount).is_ok() {
                 return Err(ClewError::new(
                     ErrorCode::InputMutated,
                     "derived output path overlaps a repository input",
@@ -1963,7 +1996,9 @@ mod tests {
         let repo = attempt.join("repo");
         crate::repository_snapshot::materialize(&snapshot, &store, &repo).unwrap();
 
-        let mounts = mount_project_derived_state(&attempt, &repo, &snapshot, false).unwrap();
+        let mounts =
+            mount_project_derived_state(&attempt, &repo, &snapshot, JavaBuildSystem::Gradle, false)
+                .unwrap();
         assert_eq!(
             mounts
                 .iter()
@@ -2008,6 +2043,130 @@ mod tests {
                     && left.kind == right.kind
                     && left.content == right.content)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn maven_workspace_mounts_only_pom_outputs_and_preserves_build_inputs() {
+        let source = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .args(args)
+                    .current_dir(source.path())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        git(&["init", "-q"]);
+        for (path, content) in [
+            ("pom.xml", "<project/>"),
+            ("app/pom.xml", "<project/>"),
+            ("build/Dockerfile", "FROM scratch"),
+            (".gradle/owner.txt", "repository input"),
+            ("app/build.gradle.kts", "// unrelated Gradle script"),
+            ("app/build/ci.txt", "repository input"),
+        ] {
+            let file = source.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        // A stray wrapper without settings does not select Gradle for Java.
+        fs::write(source.path().join("gradlew"), "unused").unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=Clew Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ]);
+        let private = tempfile::tempdir().unwrap();
+        let state = StateAuthority::open(private.path().join("v2")).unwrap();
+        let store = CasStore::open(&state).unwrap();
+        let (snapshot, _) = capture(source.path(), &store).unwrap();
+        for contained_outputs in [false, true] {
+            let workspace = ProjectNativeKotlinWorkspace::prepare_language(
+                &state,
+                &store,
+                &snapshot,
+                &[":app/main".into()],
+                "java",
+                contained_outputs,
+            )
+            .unwrap();
+            assert_eq!(
+                workspace
+                    .derived_mounts
+                    .iter()
+                    .map(|mount| mount.relative.to_str().unwrap())
+                    .collect::<Vec<_>>(),
+                vec!["app/target", "target"]
+            );
+            assert_eq!(
+                fs::read_to_string(workspace.repo.join("build/Dockerfile")).unwrap(),
+                "FROM scratch"
+            );
+            assert_eq!(
+                fs::read_to_string(workspace.repo.join(".gradle/owner.txt")).unwrap(),
+                "repository input"
+            );
+            fs::write(workspace.repo.join("app/target/result.txt"), "derived").unwrap();
+            verify_materialized_inputs(
+                &workspace.repo,
+                &snapshot,
+                &store,
+                &workspace.derived_mounts,
+            )
+            .unwrap();
+            workspace.finish().unwrap();
+        }
+        // True Maven outputs must remain protected, even if their tracked
+        // contents have disappeared from the working tree.
+        let tracked = source.path().join("app/target/owner.txt");
+        fs::create_dir_all(tracked.parent().unwrap()).unwrap();
+        fs::write(&tracked, "must not be hidden").unwrap();
+        git(&["add", "app/target/owner.txt"]);
+        for deleted in [false, true] {
+            if deleted {
+                fs::remove_dir_all(tracked.parent().unwrap()).unwrap();
+            }
+            let (snapshot, _) = capture(source.path(), &store).unwrap();
+            let error = ProjectNativeKotlinWorkspace::prepare_language(
+                &state,
+                &store,
+                &snapshot,
+                &[":app/main".into()],
+                "java",
+                false,
+            )
+            .err()
+            .expect("Maven output overlapping an input must be refused");
+            assert_eq!(error.code, ErrorCode::InputMutated);
+        }
+
+        fs::write(source.path().join("settings.gradle.kts"), "").unwrap();
+        assert!(detect_java_build_system(source.path()).is_err());
+        fs::remove_file(source.path().join("pom.xml")).unwrap();
+        assert_eq!(
+            detect_java_build_system(source.path()).unwrap(),
+            JavaBuildSystem::Gradle
+        );
+        let (snapshot, _) = capture(source.path(), &store).unwrap();
+        let error = ProjectNativeKotlinWorkspace::prepare_language(
+            &state,
+            &store,
+            &snapshot,
+            &[":app/main".into()],
+            "java",
+            false,
+        )
+        .err()
+        .expect("Gradle output overlapping an input must be refused");
+        assert_eq!(error.code, ErrorCode::InputMutated);
     }
 
     fn copy_kotlin_basic_fixture(destination: &Path) {
