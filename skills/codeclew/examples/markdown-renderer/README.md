@@ -9,6 +9,20 @@ new rendering engine or a replacement for explicitly selected native
 document workflows. It renders authored Markdown;
 installation and trusted argv selection remain explicit.
 
+## Reading an operation
+
+- Follow the link near the top of a page, such as **Outcomes (6)**, to jump
+  to its existing outcomes. Each keeps its own stated conditions and limits.
+  The link works without JavaScript.
+- Expand **Paragraph sources** for a paragraph that exactly matches the
+  checked source map. Verified references link to local excerpts by filename
+  and range. Ambiguous references keep their original text.
+- On a wide screen, open an arrow's steps and use the group's return link,
+  such as **Back to arrow 1**. A nonempty condition shared by every action
+  appears once above the group. Different or partially shared conditions
+  stay with their actions. On a narrow screen, read the steps in place of
+  the diagram.
+
 ## Shared semantic catalog navigation
 
 A local registry can set `"narrativeLayout": "anchored"` to let multiple

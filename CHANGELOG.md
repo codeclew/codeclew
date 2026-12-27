@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.1
+
+- Link from the top of a rendered page to its existing outcomes. Show the
+  count and keep each outcome with its stated conditions and limits.
+- Let readers open the sources bound to a checked paragraph and follow
+  verified references by filename and line range.
+- Link each group of steps back to its diagram arrow. Show a condition shared
+  by every action in that group once, above the actions.
+
 ## 0.16.0
 
 - Add an optional local update for Markdown notes and Mermaid sequences using
