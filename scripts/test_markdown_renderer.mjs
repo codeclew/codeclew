@@ -112,6 +112,72 @@ const sequence=()=>({title:'Two entry branches',participants:[{id:'client',title
  {from:'stock',to:'handler',kind:'return',label:'Checked value',condition:'Check succeeds'},
  {from:'handler',to:'client',kind:'return',label:'200 result',condition:'Successful request'}]});
 
+test('paragraph sources bind exact UTF-8 positions and aliases only within the checked claim',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'clew-paragraph-sources-'));
+ const sha=s=>'sha256:'+createHash('sha256').update(s).digest('hex');
+ const alias=h=>'S'+sha(h).slice(7,23);
+ try{
+  const input=join(root,'input');await mkdir(input);
+  const first='handle-one',second='handle-two';
+  const code='`'+alias(first)+'`';
+  const example='See '+code+', lines 4–9.';
+  const lines=['# Путь','<a id=clew-source-0-0></a>',example,example,
+   'Read '+code+' and `run('+alias(first)+')`.',
+   'Read ['+code+'](#path) and '+code+'+1.',
+   'Keep '+code+' in <b>HTML</b>.','> '+code,'- '+code,
+   'Only a partial claim.','Location mismatch.','No complete binding.','Unknown '+code+'.'];
+  const body=lines.join('\n\n')+'\n';
+  const entries=[first,second].map((handle,i)=>{
+   const text='call'+i+'();',file='src/Value'+i+'.kt';
+   const range={startLine:10+i,endLine:11+i,text};
+   const group={service:'demo',file,revision:'rev',snapshot:'snapshot'};
+   return {handle,group:{...group,ranges:[range]},
+    source:{...group,startLine:range.startLine,endLine:range.endLine,textDigest:sha(text)}};
+  });
+  const claims=lines.slice(2).map((text,index)=>{
+   const n=index+2,startByte=Buffer.byteLength(lines.slice(0,n).join('\n\n')+'\n\n');
+   const {handle,source}=entries[n===3||n===12?1:0];
+   return {id:'claim-'+(index+1),text,evidence:[handle],sources:[source],
+    location:{startByte,endByte:startByte+Buffer.byteLength(text)}};
+  });
+  claims[0].text+='\n\n';claims[0].location.endByte+=2;
+  claims[7].text='Only a partial';claims[7].location.endByte=claims[7].location.startByte+Buffer.byteLength(claims[7].text);
+  claims[8].location.startByte++;
+  claims[9].evidence=[];
+  const map=JSON.stringify({claims,markdownDigest:sha(body)}),index='{}';
+  const bundle={schema:'codeclew-reader-sources/1',checkedIndex:'index.json',indexFileDigest:sha(index),
+   pages:[{page:'reader.md',markdownDigest:sha(body),map:'map.json',mapFileDigest:sha(map),groups:entries.map(e=>e.group)}]};
+  const sources=join(root,'sources.json');
+  await writeFile(join(root,'index.json'),index);await writeFile(join(root,'map.json'),map);
+  await writeFile(join(input,'reader.md'),body);await writeFile(sources,JSON.stringify(bundle));
+  for(const options of [{language:'en'},{language:'ru'},{theme:'neutral'}]){
+   const output=join(root,options.language||options.theme);
+   await renderDirectory(input,output,{sources,...options});
+   const html=await readFile(join(output,'reader.html'),'utf8');
+   assert.equal(await readFile(join(input,'reader.md'),'utf8'),body);
+   assert.equal(await readFile(join(root,'map.json'),'utf8'),map);
+   assert.doesNotMatch(html,/data-clew-paragraph-ref/);
+   if(options.theme==='neutral'){
+    assert.doesNotMatch(html,/paragraph-source/);
+    assert.ok(html.includes('<code>'+alias(first)+'</code>'));
+    continue;
+   }
+   const blocks=[...html.matchAll(/<details class="paragraph-sources"><summary>(.*?)<\/summary><div>(.*?)<\/div><\/details>/g)];
+   assert.equal(blocks.length,5);
+   assert.ok(blocks.every(b=>b[1]===(options.language==='ru'?'Источники абзаца':'Paragraph sources')));
+   assert.match(blocks[0][2],/Value0\.kt:10–11/);
+   assert.match(blocks[1][2],/Value1\.kt:11–12/);
+   assert.equal((html.match(/>Value0\.kt<\/a>/g)||[]).length,2);
+   assert.match(html,/href="#clew-source-excerpt-0-0" title="[^"]+10–11" aria-label="[^"]+10–11">Value0\.kt<\/a>, lines 4–9/);
+   assert.ok(html.includes('<code>run('+alias(first)+')</code>'));
+   assert.ok(html.includes('<a href="#path"><code>'+alias(first)+'</code></a>'));
+   assert.ok(html.includes('<code>'+alias(first)+'</code>+1'));
+   assert.ok(html.includes('Unknown <code>'+alias(first)+'</code>.'));
+   assert.ok(html.includes('id="clew-source-excerpt-0-0"'));
+  }
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
 test('authored sequences render every step with explicit timing, conditions and local links',async()=>{
  const root=await mkdtemp(join(tmpdir(),'clew-sequence-'));
  try{
