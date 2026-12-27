@@ -44,7 +44,10 @@ identify the call or declaration. Use UTF-8 files and consistent LF or CRLF in t
 Use `F1:1` or `F1:1-2, 5` in the page for numbered source references.
 The helper can relocate a reference when unchanged lines have a unique match.
 It reports `UNVERIFIED_RANGE` for a changed or ambiguous range. Check the
-new citation directly against the supplied lines.
+new citation directly against the supplied lines. Use a hyphen without spaces
+for ranges. Ambiguous range separators require manual review. Text inside
+link targets, inline code, comments and quoted literals stays intact during
+automatic citation shifts.
 
 Keep `task.json` local. It contains paths and file digests. Share only the
 `taskDigest` and `author` fields with the author after checking the selected

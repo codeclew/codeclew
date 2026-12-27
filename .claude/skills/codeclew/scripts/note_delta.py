@@ -29,6 +29,22 @@ def references(text):
             yield match[1], int(part[1]), int(part[2] or part[1]), start, start + len(part[0])
 
 
+PROTECTED = re.compile(
+    r'<!--.*?(?:-->|\Z)|(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)'
+    r'|\]\((?:\\.|[^()\\\n]|\([^()\n]*\))*\)|\]\[[^\n\]]*\]'
+    r'|(?:[A-Za-z][\w+.-]*://|www\.|file:|mailto:)[^\s<>]+'
+    r'|[^\s<>]+#F\d+:\d+|(?<!\w)(["\x27])(?:\\.|(?!\2)[^\\\r\n])*\2', re.S)
+
+
+AMBIGUOUS_RANGE = re.compile(
+    r'\bF[1-9]\d*:(?:\d+(?:-\d+)?,\s*)*\d+(?:\s*[\u2010-\u2015\u2212]\s*|\s+-\s*|-\s+)\d+')
+
+
+def citation_text(text):
+    """Mask literal text and link destinations while preserving citation offsets."""
+    return PATCH['P']['blank'](text, [match.span() for match in PROTECTED.finditer(text)])
+
+
 def words(text):
     return {word.casefold() for word in WORD.findall(REF.sub('', text))
             if len(word) >= 3 and word.casefold() not in IGNORE}
@@ -75,7 +91,7 @@ def segments(page):
         if kind.startswith('clew-') or kind == 'mermaid-participant':
             continue
         if first in sources:
-            if first != last or not REF.search(page[start:end]) or kind.startswith('mermaid-'):
+            if first != last or not REF.search(citation_text(page[start:end])) or kind.startswith('mermaid-'):
                 continue
             kind = 'source-reference'
         elif BULLET.match(page[start:end]):
@@ -521,7 +537,12 @@ def prepare(page, old, new):
     changes = [dict(id=key, diff=row['diff']) for key, row in sources.items() if row['diff']]
     edits, shifts, places = [], [], {}
     for block in blocks:
-        block['refs'] = list(references(block['text']))
+        visible = citation_text(block['text'])
+        ambiguous = list(AMBIGUOUS_RANGE.finditer(visible))
+        if ambiguous:
+            issues.append(f"AMBIGUOUS_REFERENCE:{block['startLine']}")
+            visible = PATCH['P']['blank'](visible, [match.span() for match in ambiguous])
+        block['refs'] = list(references(visible))
         block['words'] = labels(block)
         block['ids'] = {ref[0] for ref in block['refs']} & sources.keys()
         for key, first, last, a, b in block['refs']:
@@ -724,7 +745,7 @@ def evidence_match(block, site, evidence, current=False):
         return False
     if site['qualified'] and site['qualified'] != evidence['receiver']:
         return False
-    refs = list(references(block['text']))
+    refs = list(references(citation_text(block['text'])))
     spans = [evidence['newRange']] if current and evidence['newRange'] else evidence['oldRanges']
     if refs and not all(source == evidence['sourceId'] and any(a <= first <= last <= b for a, b in spans)
                         for source, first, last, _, _ in refs):
@@ -789,7 +810,7 @@ def consistency(sources, blocks, places, named, inputs, deleted, removable):
             exact = [f for f in valid if f['before'] == args]
             bound = (site['participants'] and any(reason.endswith((':compatible-call-and-declaration',
                       ':removed-call', ':call-arguments')) for reason in place.get('reasons', [])))
-            if not exact and not (bound or list(references(block['text']))):
+            if not exact and not (bound or list(references(citation_text(block['text'])))):
                 continue
             if not exact and not site['partial'] and not (args and any(
                     len(args) == len(f['before']) and sum(a == b for a, b in zip(args, f['before'])) >= 1
@@ -955,6 +976,7 @@ def validate_text(item, replacement, sources, participants):
     require(replacement and replacement.strip() and not replacement.startswith(('\n', '\r'))
             and not replacement.endswith(('\n', '\r')) and '\r' not in replacement
             and '\x00' not in replacement, 'INVALID_REPLACEMENT_TEXT')
+    require(not AMBIGUOUS_RANGE.search(citation_text(replacement)), 'INVALID_SOURCE_REFERENCE')
     for key, first, last, _, _ in references(replacement):
         require(key in item['sourceIds'], 'UNAUTHORIZED_SOURCE')
         require(first <= last and sum(first <= line <= last for line in sources[key]) == last - first + 1,
@@ -1065,11 +1087,9 @@ def apply(plan, answer):
 
 def split_supplied_ranges(item, text, sources, normalizations):
     """Split only originally allowed citations with known endpoints, outside link targets."""
-    links = [match.span() for match in re.finditer(
-        r'\]\([^\n)]*\)|\]\[[^\n\]]*\]|(?:[A-Za-z][\w+.-]*://|www\.|file:|mailto:)[^\s<>]+', text)]
     edits = []
-    for source, first, last, start, end in references(text):
-        if source not in item['sourceIds'] or any(a < end and start < b for a, b in links):
+    for source, first, last, start, end in references(citation_text(text)):
+        if source not in item['sourceIds']:
             continue
         supplied = [line for line in sources[source] if first <= line <= last]
         if not supplied or supplied[0] != first or supplied[-1] != last or len(supplied) == last - first + 1:

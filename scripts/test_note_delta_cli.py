@@ -162,6 +162,28 @@ class TargetedUpdateTest(unittest.TestCase):
                                  'Start F1:1.\n\nFinish F1:5.\n')
                 (self.root / 'task.json').unlink()
 
+    def test_relocate_only_plain_references(self):
+        page = ('Use [the link](https://site.test/a#F1:2), [local](local.md#F1:2), '
+                'code \x60F1:2\x60, <https://site.test/F1:2>, and <!-- F1:2 --> see F1:2.\n\n'
+                '~~~mermaid\nsequenceDiagram\n  A->>B: send("F1:2")\n~~~\n')
+        (self.root / 'page.md').write_text(page)
+        (self.root / 'old/flow.py').write_text('handshake()\nsend()\n')
+        (self.root / 'new/flow.py').write_text('# license\nhandshake()\nsend()\n')
+        self.prepare('--fragment', 'F1', 'flow.py', 'all', 'flow.py', 'all')
+        report = self.apply([])
+        self.assertEqual(len(report['shifts']), 1)
+        self.assertEqual((self.root / 'review/draft.md').read_text(), page.replace('see F1:2', 'see F1:3'))
+
+    def test_ambiguous_ranges_are_not_partly_shifted(self):
+        page = 'See F1:1–2 and F1:1 - 2 and F1:1-2.\n'
+        (self.root / 'page.md').write_text(page)
+        (self.root / 'new/flow.py').write_text('# license\nsend(item, owner)\nfinish()\nother()\n')
+        self.prepare('--fragment', 'F1', 'flow.py', 'all', 'flow.py', 'all')
+        report = self.apply([])
+        self.assertIn('AMBIGUOUS_REFERENCE:1', report['issues'])
+        self.assertEqual(len(report['shifts']), 1)
+        self.assertEqual((self.root / 'review/draft.md').read_text(), page.replace('F1:1-2', 'F1:2-3'))
+
     def test_bad_fragments_and_unclosed_fence(self):
         for spec in ('0', '2-1', '4', '1-2,2', '2,1', '1,', '1-2,4'):
             self.prepare(*FRAGMENT[:3], spec, *FRAGMENT[4:], error='INVALID_INTERVAL')
