@@ -45,8 +45,10 @@ export async function loadSources(path){
    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||
       typeof claim.text!=='string'||mapped.markdownDigest!==p.markdownDigest)continue;
    if(bindings.has(start))ambiguous.add(start);
-   const refs=claim.sources.map((s,i)=>({key:boundKey(s),handle:claim.evidence[i]}));
-   bindings.set(start,{end,text:claim.text,refs});
+   // The map identifies the paragraph's sources as a set. A literal in
+   // the prose does not establish which excerpt supports an individual phrase.
+   const keys=[...new Set(claim.sources.map(boundKey))];
+   bindings.set(start,{end,text:claim.text,keys});
   }
   for(const start of ambiguous)bindings.delete(start);
   paragraphs.set(p.page,bindings);
@@ -67,7 +69,7 @@ function sourcePrefix(html){
 
 // Lex the original body once. Top-level token positions distinguish identical
 // paragraphs and exclude lists, nested blocks, fenced code and generated HTML.
-export function renderWithParagraphSources(marked,markdown,renderer,bundle,file,ui){
+export function renderWithParagraphSources(marked,markdown,renderer,bundle,file){
  const claims=paragraphClaims.get(bundle)?.get(file);
  const page=bundle?.pages.find(p=>p.page===file);
  const options={gfm:true,renderer};
@@ -87,36 +89,11 @@ export function renderWithParagraphSources(marked,markdown,renderer,bundle,file,
      !body.subarray(at,claim.end).equals(Buffer.from(claim.text))||
      token.raw.replace(/\n+$/,'')!==claim.text.replace(/\n+$/,'')||
      token.tokens.some(t=>t.type==='html'))continue;
-  const aliases=new Map();
-  for(const ref of claim.refs){
-   const alias='S'+sha(ref.handle).slice(7,23);
-   aliases.set(alias,aliases.has(alias)?null:ref);
-  }
-  // Resolve the generated markers after the footer has reserved its IDs.
-  const marker=(index,kind)=>{
-   const id=at+'-'+index+'-'+kind;
-   return '<span data-clew-paragraph-ref="'+id+'"></span>';
-  };
-  // Only an isolated code span may be a citation. Keep expressions and
-  // existing links intact, even when they contain a matching identifier.
-  const inline=token.tokens.map((t,i)=>{
-   const ref=t.type==='codespan'&&t.raw==='`'+t.text+'`'&&aliases.get(t.text);
-   const before=token.tokens[i-1]?.raw||'',after=token.tokens[i+1]?.raw||'';
-   if(!ref||(before&&!/[\s([{,;]$/u.test(before))||(after&&!/^[\s)\]},;.!?]/u.test(after)))return t;
-   const text=marker(claim.refs.indexOf(ref),'inline');
-   return {type:'html',raw:text,text};
-  });
-  const links=new Map();
-  claim.refs.forEach((ref,i)=>{if(!links.has(ref.key))links.set(ref.key,marker(i,'list'))});
-  const label=escape(ui?.paragraph||'Paragraph sources');
-  const details='<details class="paragraph-sources"><summary>'+label+'</summary><div>'+[...links.values()].join(' · ')+'</div></details>\n';
-  selected.set(token,{inline,details});
+  // Resolve the generated marker after the footer has reserved its IDs.
+  selected.set(token,'<span data-clew-paragraph-ref="'+at+'"></span>\n');
  }
  const paragraph=renderer.paragraph.bind(renderer);
- renderer.paragraph=token=>{
-  const match=selected.get(token);
-  return match?paragraph({...token,tokens:match.inline})+match.details:paragraph(token);
- };
+ renderer.paragraph=token=>paragraph(token)+(selected.get(token)||'');
  return marked.parser(tokens,options);
 }
 
@@ -144,7 +121,6 @@ export function sourceFooter(bundle,file,markdown,html,ui,anchors){
     const coordinates=title+' — '+label;
     anchors.set(sourceKey({...g,...r}),{
      outcome:`<a href="#${id}" title="${title}">${escape(g.service)} / ${name}:${label}</a>`,
-     inline:`<a class="paragraph-source-link" href="#${id}" title="${coordinates}" aria-label="${coordinates}">${name}</a>`,
      list:`<a class="paragraph-source-link" href="#${id}" title="${coordinates}" aria-label="${coordinates}">${name}:${label}</a>`
     });
    }
@@ -180,12 +156,13 @@ export function withSourceFooter(bundle,file,markdown,html,ui){
   (marker,i,j)=>groups?.[i]?.ranges[j]?` <a class="sequence-evidence" href="#${prefix}-${i}-${j}">${escape(ui?.title||'Sources')}</a>`:marker);
  if(!anchors)return html+footer;
  if(paragraphs?.size&&!markdown.includes('data-clew-paragraph-ref')){
-  html=html.replace(/<span data-clew-paragraph-ref="([0-9]+)-([0-9]+)-(inline|list)"><\/span>/g,
-   (marker,start,index,kind)=>{
-    const ref=paragraphs.get(Number(start))?.refs[Number(index)];
-    const link=ref&&anchors.get(ref.key)?.[kind];
-    need(link,'paragraph source link unavailable: '+file);
-    return link;
+  html=html.replace(/<span data-clew-paragraph-ref="([0-9]+)"><\/span>/g,
+   (marker,start)=>{
+    const claim=paragraphs.get(Number(start));
+    const links=claim?.keys.map(key=>anchors.get(key)?.list);
+    need(links?.length&&links.every(Boolean),'paragraph source link unavailable: '+file);
+    const label=escape(ui?.paragraph||'Paragraph sources');
+    return '<details class="paragraph-sources"><summary>'+label+'</summary><div>'+links.join(' · ')+'</div></details>';
    });
  }
  return html.replace(/<span data-clew-outcome-source="(source-outcome-[1-9][0-9]*)"><\/span>/g,(marker,id)=>{

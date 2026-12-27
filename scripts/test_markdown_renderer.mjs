@@ -112,8 +112,9 @@ const sequence=()=>({title:'Two entry branches',participants:[{id:'client',title
  {from:'stock',to:'handler',kind:'return',label:'Checked value',condition:'Check succeeds'},
  {from:'handler',to:'client',kind:'return',label:'200 result',condition:'Successful request'}]});
 
-test('paragraph sources bind exact UTF-8 positions and aliases only within the checked claim',async()=>{
+test('paragraph sources bind exact UTF-8 positions without interpreting aliases',async()=>{
  const root=await mkdtemp(join(tmpdir(),'clew-paragraph-sources-'));
+ const russian=JSON.parse(await readFile(new URL('assets/ru.json',rendererRoot),'utf8'));
  const sha=s=>'sha256:'+createHash('sha256').update(s).digest('hex');
  const alias=h=>'S'+sha(h).slice(7,23);
  try{
@@ -121,7 +122,7 @@ test('paragraph sources bind exact UTF-8 positions and aliases only within the c
   const first='handle-one',second='handle-two';
   const code='`'+alias(first)+'`';
   const example='See '+code+', lines 4–9.';
-  const lines=['# Путь','<a id=clew-source-0-0></a>',example,example,
+  const lines=['# Grüße','<a id=clew-source-0-0></a>',example,example,
    'Read '+code+' and `run('+alias(first)+')`.',
    'Read ['+code+'](#path) and '+code+'+1.',
    'Keep '+code+' in <b>HTML</b>.','> '+code,'- '+code,
@@ -141,6 +142,11 @@ test('paragraph sources bind exact UTF-8 positions and aliases only within the c
     location:{startByte,endByte:startByte+Buffer.byteLength(text)}};
   });
   claims[0].text+='\n\n';claims[0].location.endByte+=2;
+  for(const claim of claims.slice(0,2)){
+   claim.evidence=entries.map(e=>e.handle);
+   claim.sources=entries.map(e=>e.source);
+  }
+  claims[1].sources.reverse();
   claims[7].text='Only a partial';claims[7].location.endByte=claims[7].location.startByte+Buffer.byteLength(claims[7].text);
   claims[8].location.startByte++;
   claims[9].evidence=[];
@@ -164,11 +170,15 @@ test('paragraph sources bind exact UTF-8 positions and aliases only within the c
    }
    const blocks=[...html.matchAll(/<details class="paragraph-sources"><summary>(.*?)<\/summary><div>(.*?)<\/div><\/details>/g)];
    assert.equal(blocks.length,5);
-   assert.ok(blocks.every(b=>b[1]===(options.language==='ru'?'Источники абзаца':'Paragraph sources')));
-   assert.match(blocks[0][2],/Value0\.kt:10–11/);
-   assert.match(blocks[1][2],/Value1\.kt:11–12/);
-   assert.equal((html.match(/>Value0\.kt<\/a>/g)||[]).length,2);
-   assert.match(html,/href="#clew-source-excerpt-0-0" title="[^"]+10–11" aria-label="[^"]+10–11">Value0\.kt<\/a>, lines 4–9/);
+   assert.ok(blocks.every(b=>b[1]===(options.language==='ru'?russian.sources.paragraph:'Paragraph sources')));
+   for(const block of blocks.slice(0,2)){
+    assert.match(block[2],/Value0\.kt:10–11/);
+    assert.match(block[2],/Value1\.kt:11–12/);
+    assert.match(block[2],/href="#clew-source-excerpt-0-0" title="[^"]+10–11" aria-label="[^"]+10–11">Value0\.kt:10–11<\/a>/);
+   }
+   assert.equal((html.match(/<p>See <code>S[0-9a-f]{16}<\/code>, lines 4–9\.<\/p>/g)||[]).length,2);
+   assert.doesNotMatch(html,/<p>[^<]*<a class="paragraph-source-link"/);
+   assert.ok(html.includes('<p>Read <code>'+alias(first)+'</code> and <code>run('+alias(first)+')</code>.</p>'));
    assert.ok(html.includes('<code>run('+alias(first)+')</code>'));
    assert.ok(html.includes('<a href="#path"><code>'+alias(first)+'</code></a>'));
    assert.ok(html.includes('<code>'+alias(first)+'</code>+1'));
