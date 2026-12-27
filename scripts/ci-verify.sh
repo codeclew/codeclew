@@ -117,6 +117,10 @@ ci_run checks python3 -I -S scripts/test_java_dependency_targets.py
 ci_run checks python3 -I -S scripts/test_first_document.py
 ci_run checks python3 -I -S scripts/build_cli_documentation.py --check
 ci_run checks python3 -I -S scripts/test_agent_skill.py
+ci_run checks python3 -I -S scripts/test_note_delta.py
+ci_run checks python3 -I -S scripts/test_note_sequence_display.py
+ci_run checks python3 -I -S scripts/test_note_delta_cli.py
+ci_run checks python3 -I -S scripts/test_operation_review.py
 ci_run checks python3 -I -S scripts/test_declaration_source_helper.py
 ci_run checks python3 -I -S scripts/test_declaration_catalogue.py
 ci_run checks python3 -I -S scripts/test_declaration_components.py
