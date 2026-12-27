@@ -37,6 +37,35 @@ test('many actors, long labels and middle/end self steps retain text without syn
  assert.doesNotMatch(html,/<literal>|sequence-message return|NaN|undefined/);
 });
 
+test('a shared condition appears above its group and every group links to its own arrow',()=>{
+ const steps=[
+  {from:'a',to:'a',kind:'note',label:'Read',condition:'Ready & present'},
+  {from:'a',to:'a',kind:'note',label:'Check',condition:'Ready & present'},
+  {from:'a',to:'a',kind:'note',label:'Skip',condition:'Missing'},
+  {from:'a',to:'a',kind:'note',label:'Resume'},
+  {from:'a',to:'a',kind:'note',label:'Continue'},
+  {from:'a',to:'b',kind:'async',label:'New process',independent:true},
+ ];
+ const value={title:'Dispatch',participants:[{id:'a',title:'Worker'},{id:'b',title:'Queue'}],steps};
+ const html=renderSequence(value,undefined,undefined,{id:'example'});
+ const groups=[...html.matchAll(/<li id="example-step-(\d+)">([\s\S]*?)<\/li>/g)];
+ assert.equal(groups.length,4);
+ for(const [,number,body] of groups){
+  assert.ok(html.includes('id="example-step-'+number+'-arrow"'));
+  assert.ok(html.includes('href="#example-step-'+number+'-detail"'));
+  assert.ok(body.includes('href="#example-step-'+number+'-arrow">Back to arrow '+number+'</a>'));
+ }
+ assert.match(groups[0][2],/^<p class="sequence-condition" id="example-step-1-detail" tabindex="-1">Ready &amp; present<\/p>/);
+ assert.equal(groups[0][2].split('Ready &amp; present').length,2);
+ assert.match(groups[1][2],/Skip<p>Missing<\/p>/);
+ assert.doesNotMatch(groups[2][2],/sequence-condition/);
+ assert.equal((html.match(/class="sequence-direction"/g)||[]).length,steps.length);
+ assert.match(html,/<ol start="4">/);
+ const neutral=renderSequence(value,undefined,undefined,{id:'example',interactive:false});
+ assert.doesNotMatch(neutral,/sequence-back|sequence-condition|-arrow"/);
+ assert.equal(neutral.split('Ready &amp; present').length,3);
+});
+
 test('aligned step ordinals are shown once in the diagram and ordered text trace',()=>{
  const target='worker.md#handler';
  const opening={from:'caller',to:'worker',kind:'async',label:'Timer fires',target};

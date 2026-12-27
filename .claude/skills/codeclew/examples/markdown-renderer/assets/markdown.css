@@ -57,3 +57,17 @@
 .markdown-reader .hub-links p,.markdown-reader .route-origin{font-size:14px;line-height:1.5;margin:4px 0 12px;color:var(--muted)}
 .markdown-reader :is(.guide-local-navigation,.service-hub,.reader-breadcrumb) :is(a,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:3px}
 @media(max-width:700px){.hub-columns{grid-template-columns:1fr;gap:16px}.service-hub{padding:18px}.reader-breadcrumb{font-size:12px}}
+.markdown-reader .operation-outcomes-link{margin:8px 0 16px}
+.markdown-reader .operation-outcomes>summary{padding:8px 0;cursor:pointer}
+.markdown-reader .operation-outcomes>ul{list-style:none;padding-left:0}
+.markdown-reader .operation-outcomes>ul>li{margin-block:14px;padding:14px 18px;border:1px solid var(--line);border-radius:8px;background:#fffdf8}
+.markdown-reader .operation-outcomes>ul>li>p:first-child{margin-top:0}
+.markdown-reader .operation-outcomes>ul>li>p+p{padding-left:12px;border-left:2px solid var(--line)}
+.markdown-reader .operation-outcomes>ul>li>p>strong{font-weight:600!important}
+.markdown-reader .operation-outcomes .operation-outcome-sources{margin-top:8px}
+.markdown-reader :is(.operation-outcomes-link a,.operation-outcomes summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+/* Interactive trace navigation */
+.sequence-back{display:inline-block;margin-top:6px}
+.sequence-text .sequence-condition{margin:0 0 8px;padding:4px 10px;border-left:3px solid var(--accent,#175aab);background:var(--green-soft,#faf8f1)}
+.sequence-text [tabindex="-1"]:focus-visible,.sequence-row:target .sequence-message>span{outline:2px solid var(--accent,#175aab);outline-offset:3px}
+@media(max-width:700px){.sequence-back{display:none}}

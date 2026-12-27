@@ -7,7 +7,7 @@ import {validateDocsetRoutes,REGISTRY_BYTES} from './docset-routes.mjs';
 import {docsetView,routeStyle,routeWords} from './route-view.mjs';
 import {htmlIds,validateNavigation,validateDraftNavigation,navigationView,insertHub} from './navigation.mjs';
 import {renderSequence,checkSequenceTargets,resolveCatalogSequenceLinks} from './sequence.mjs';
-import {loadSources,withSourceFooter,sourcesStyle,sourcesScript} from './sources.mjs';
+import {loadSources,withSourceFooter,sourcesStyle,sourcesScript,renderWithParagraphSources,paragraphSourcesStyle,paragraphSourcesScript} from './sources.mjs';
 const require=createRequire(import.meta.url);
 const {marked}=await import(pathToFileURL(require.resolve('marked')));
 const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
@@ -16,6 +16,30 @@ const invalidSequenceJson='Could not read the sequence diagram because its JSON 
 function displayEntryLabel(labels,target,text){
  const entry=labels?.[target?.replace(/\.(?:html|md)#(?:handler|behavior)$/u,'.md#handler')];
  return entry&&entry.original===text?entry.title:text;
+}
+
+function outcomeNavigation(html,label){
+ const ids=new Set(htmlIds(html));
+ const links=[];
+ // The publisher emits a flat list of outcome records, one per <li>.
+ // Count these before the source footer adds any nested disclosures.
+ html=html.replace(/<details class="operation-outcomes">(\s*<summary>[\s\S]*?<\/summary>\s*<ul>)([\s\S]*?)(<\/ul>\s*<\/details>)/g,
+  (block,opening,records,closing)=>{
+   const count=records.match(/<li>/g)?.length??0;
+   if(!count)return block;
+   let id='clew-outcomes',suffix=0;
+   while(ids.has(id))id='clew-outcomes-'+(++suffix);
+   ids.add(id);
+   links.push('<a href="#'+id+'">'+escape(label)+' ('+count+')</a>');
+   return '<details class="operation-outcomes" id="'+id+'">'+opening+records+closing;
+  });
+ if(!links.length)return html;
+ const jump='<p class="operation-outcomes-link">'+links.join(' · ')+'</p>';
+ // Keep the entry visible when arriving via the existing #handler anchor.
+ const entry=html.match(/<p>\s*<a id="handler"><\/a>\s*<\/p>|<h[1-6] id="handler">[\s\S]*?<\/h[1-6]>/);
+ const heading=entry??html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/);
+ const at=heading?heading.index+heading[0].length:0;
+ return html.slice(0,at)+jump+html.slice(at);
 }
 
 function renderMarkdown(markdown,sequences,words,file,entryLabel,presentation){
@@ -41,7 +65,9 @@ function renderMarkdown(markdown,sequences,words,file,entryLabel,presentation){
   }
   const html=renderSequence(value,words,entryLabel,{...presentation,id:prefix+'-'+(++diagram)});sequences.push(value);return html;
  };
- let html=marked.parse(markdown,{gfm:true,renderer});
+ let html=presentation.theme==='codeclew'&&presentation.sourceBundle
+  ?renderWithParagraphSources(marked,markdown,renderer,presentation.sourceBundle,file,presentation.sourceWords)
+  :marked.parse(markdown,{gfm:true,renderer});
  // Authored targets own their IDs even when the matching heading appears first.
  const usedIds=new Set(htmlIds(html));
  const nextSuffix=new Map();
@@ -58,7 +84,7 @@ function renderMarkdown(markdown,sequences,words,file,entryLabel,presentation){
   const display=text===original?title:title.startsWith('<code>')?`<code>${escape(text)}</code>`:escape(text);
   return `<h${level} id="${escape(id)}">${display}</h${level}>`;
  }).replace(/href="([^"#]+)\.md(#[^"]*)?"/g,(_,path,anchor)=>`href="${path}.html${anchor||''}"`);
- return html;
+ return presentation.interactive?outcomeNavigation(html,presentation.outcomeLabel):html;
 }
 
 // Retained byte-for-byte for callers comparing existing neutral publications.
@@ -109,7 +135,8 @@ export async function renderDirectory(input,output,{label='Documentation',theme=
  const pages=await Promise.all(files.map(async file=>{
   const markdown=await readFile(join(input,file),'utf8');
   const html=withSourceFooter(sourceBundle,file,markdown,renderMarkdown(markdown,sequences,sequenceWords,file,entryLabel,
-   {systems,names,independentConditions,sources:sourcePages.get(file)}),locale?.sources);
+   {systems,names,independentConditions,sources:sourcePages.get(file),interactive:theme==='codeclew',
+    outcomeLabel:locale?.operationOutcomes??'Outcomes',sourceBundle,theme,sourceWords:locale?.sources}),locale?.sources);
   const heading=html.match(/<h1\b[^>]*>(.*?)<\/h1>/s);
   return {file,html,title:heading?plain(heading[1]):basename(file,'.md')};
  }));
@@ -163,29 +190,52 @@ export async function renderDirectory(input,output,{label='Documentation',theme=
 const sequenceNarrow=matchMedia('(max-width:700px)');
 const stepLinks=document.querySelectorAll('.sequence-scroll a[href^="#"][href$="-detail"]');
 const stepArrows=new Map([...stepLinks].map(link=>[link.hash.slice(1,-'-detail'.length),link]));
-const openSequenceStep=(hash=location.hash,focus=false)=>{
- let id;try{id=decodeURIComponent(hash.slice(1))}catch{return}
- const arrow=stepArrows.get(id);
- const step=document.getElementById(id),trace=step?.closest('.sequence-text');
+const openReaderTarget=()=>{
+ let id;try{id=decodeURIComponent(location.hash.slice(1))}catch{return}
+ const target=document.getElementById(id);
+ if(target?.matches('details.operation-outcomes')){
+  target.open=true;
+  const summary=target.querySelector('summary');
+  summary.focus({preventScroll:true});
+  summary.scrollIntoView({block:'start'});
+  return;
+ }
+ const arrow=stepArrows.get(id.replace(/-arrow$/,''));
  if(arrow&&!sequenceNarrow.matches){
-  if(trace)trace.open=false;
+  const figure=arrow.closest('.clew-sequence');
+  // Move focus out of the disclosure before closing it.
+  arrow.focus({preventScroll:true});
+  figure.querySelector('.sequence-text').open=false;
   arrow.scrollIntoView({block:'nearest',inline:'nearest'});
-  const lanes=arrow.closest('.sequence-diagram').querySelector('.sequence-actors');
+  const lanes=figure.querySelector('.sequence-actors');
   const top=lanes.getBoundingClientRect().top;
   const margin=document.querySelector('.reader-nav').offsetHeight+16;
   if(arrow.closest('.sequence-row').getBoundingClientRect().bottom-top+margin<=innerHeight)scrollBy(0,top-margin);
-  else arrow.scrollIntoView({block:'center'});
+  else arrow.scrollIntoView({block:'center',inline:'nearest'});
   return;
  }
- if(trace){trace.open=true;step.scrollIntoView({block:'center'});if(focus)step.focus({preventScroll:true})}
+ const step=arrow?document.getElementById(arrow.hash.slice(1)):target;
+ const trace=step?.closest('.sequence-text');
+ if(trace){
+  trace.open=true;
+  step.focus({preventScroll:true});
+  step.scrollIntoView({block:'center'});
+ }
 };
 const syncSequences=()=>{
- for(const trace of document.querySelectorAll('.sequence-text'))trace.open=sequenceNarrow.matches;
- requestAnimationFrame(()=>openSequenceStep());
+ for(const trace of document.querySelectorAll('.sequence-text')){
+  if(!trace.contains(document.activeElement))trace.open=sequenceNarrow.matches;
+ }
+ requestAnimationFrame(openReaderTarget);
 };
 syncSequences();sequenceNarrow.addEventListener('change',syncSequences);
-addEventListener('hashchange',()=>openSequenceStep());
-for(const link of stepLinks)link.addEventListener('click',event=>requestAnimationFrame(()=>openSequenceStep(link.hash,event.detail===0)));
+addEventListener('hashchange',openReaderTarget);
+for(const link of document.querySelectorAll('.sequence-scroll a[href$="-detail"],.sequence-back,.operation-outcomes-link a')){
+ link.addEventListener('click',event=>{
+  if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&link.hash===location.hash)
+   requestAnimationFrame(openReaderTarget);
+ });
+}
 `;
    const script=sequenceScript+`const menu=document.querySelector('.guide-local-navigation');const narrow=matchMedia('(max-width:950px)');const resize=()=>{menu.open=!narrow.matches};resize();narrow.addEventListener('change',resize);for(const table of document.querySelectorAll('main table')){const region=document.createElement('div');region.className='table-scroll';region.tabIndex=0;region.setAttribute('role','region');region.setAttribute('aria-label',${JSON.stringify(words.table)});table.before(region);region.append(table);for(const th of table.querySelectorAll('thead th'))th.scope='col'}`;
    const locationScript=`const syncLocation=()=>{let id='';try{id=decodeURIComponent(location.hash.slice(1))}catch{}const target=id?document.getElementById(id):null;const heading=target&&target.tagName!=='MAIN'?(target.matches('h1,h2,h3,h4,h5,h6')?target:target.querySelector('h1,h2,h3,h4,h5,h6')):null;const crumb=document.querySelector('.breadcrumb-section');if(crumb){crumb.hidden=!heading;crumb.replaceChildren();if(heading){crumb.append(' / ');const link=document.createElement('a');link.href='#'+encodeURIComponent(id);link.textContent=heading.textContent;link.setAttribute('aria-current','location');crumb.append(link)}}for(const link of document.querySelectorAll('.guide-local-navigation a[data-page]')){if(link.dataset.page===document.body.dataset.readerPage&&link.dataset.fragment){if(link.dataset.fragment===id)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current')}}};syncLocation();addEventListener('hashchange',syncLocation);`;
@@ -196,7 +246,11 @@ for(const link of stepLinks)link.addEventListener('click',event=>requestAnimatio
    page=page.replace('</style>',routeStyle+'</style>').replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="codeclew-docset" content="'+escape(docset)+'"><meta name="codeclew-docset-version" content="'+escape(docsetVersion)+'"><meta name="codeclew-registry-digest" content="'+registryInfo.registryDigest+'">').replace('</body>',cross.script+'</body>');
    if(theme==='neutral')page=page.replace('</html>',cross.script+'</html>');
   }
-  if(sourceBundle)page=page.replace('</style>',sourcesStyle+'</style>').replace('</main>','</main><script>'+sourcesScript+'</script>');
+  if(sourceBundle){
+   const style=sourcesStyle+(theme==='codeclew'?paragraphSourcesStyle:'');
+   const script=sourcesScript+(theme==='codeclew'?paragraphSourcesScript:'');
+   page=page.replace('</style>',style+'</style>').replace('</main>','</main><script>'+script+'</script>');
+  }
   await writeFile(join(output,file.replace(/\.md$/,'.html')),page);
  }
  return {input,output,files,theme,language,renderer:'marked; authored Markdown and checked source components retained',...(registryInfo?{crossDocsetRoutes:registryInfo}:{})};
