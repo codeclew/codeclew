@@ -184,6 +184,35 @@ class TargetedUpdateTest(unittest.TestCase):
         self.assertEqual(len(report['shifts']), 1)
         self.assertEqual((self.root / 'review/draft.md').read_text(), page.replace('F1:1-2', 'F1:2-3'))
 
+    def test_standalone_code_citations_in_source_sections(self):
+        for side in ('old', 'new'):
+            (self.root / side / 'other.py').write_text('one()\ntwo()\nthree()\n' +
+                                                      ('save()\n' if side == 'old' else 'store()\n'))
+        (self.root / 'old/flow.py').write_text('start()\nfinish()\n')
+        (self.root / 'new/flow.py').write_text('# license\nstart()\nfinish()\n')
+        for index, heading in enumerate(('Sources', '\u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u0438')):
+            with self.subTest(heading=heading):
+                page = ('Example \x60F1:1-2\x60.\n\n## ' + heading + '\n'
+                        '- \x60F1:1-2\x60, \x60F2:4\x60 — description\n'
+                        '- \x60show(F1:1-2)\x60, show(\x60F1:1-2\x60), [link](local.md#F1:1-2) '
+                        '<!-- \x60F1:1-2\x60 -->\n')
+                (self.root / 'page.md').write_text(page)
+                self.prepare('--fragment', 'F1', 'flow.py', 'all', 'flow.py', 'all',
+                             '--fragment', 'F2', 'other.py', '4', 'other.py', '4')
+                author = self.read_json('task.json')['author']
+                place, = author['places']
+                self.assertEqual((place['kind'], place['sourceIds']), ('source-reference', ['F1', 'F2']))
+                self.assertEqual(len(author['shifts']), 1)
+                row = '- \x60F1:2-3\x60, \x60F2:4\x60 — updated'
+                self.apply([dict(id='p1', replacement=row.replace('F2:4', 'F2:1'))], error='INVALID_SOURCE_RANGE')
+                self.apply([dict(id='p1', replacement=row.replace('\x60F2:4\x60', '\x60show(F2:4)\x60'))],
+                           error='SOURCE_IDENTITY_CHANGED')
+                out = 'review' + str(index)
+                self.apply([dict(id='p1', replacement=row)], out=out)
+                self.assertEqual((self.root / out / 'draft.md').read_text(),
+                                 page.replace('- \x60F1:1-2\x60, \x60F2:4\x60 — description', row))
+                (self.root / 'task.json').unlink()
+
     def test_bad_fragments_and_unclosed_fence(self):
         for spec in ('0', '2-1', '4', '1-2,2', '2,1', '1,', '1-2,4'):
             self.prepare(*FRAGMENT[:3], spec, *FRAGMENT[4:], error='INVALID_INTERVAL')

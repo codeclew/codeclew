@@ -47,7 +47,8 @@ It reports `UNVERIFIED_RANGE` for a changed or ambiguous range. Check the
 new citation directly against the supplied lines. Use a hyphen without spaces
 for ranges. Ambiguous range separators require manual review. Text inside
 link targets, inline code, comments and quoted literals stays intact during
-automatic citation shifts.
+automatic citation shifts. In a Sources section, standalone citations such
+as `F1:1-2` and `F2:4` also work in backticks.
 
 Keep `task.json` local. It contains paths and file digests. Share only the
 `taskDigest` and `author` fields with the author after checking the selected

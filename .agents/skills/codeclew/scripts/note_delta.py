@@ -40,9 +40,19 @@ AMBIGUOUS_RANGE = re.compile(
     r'\bF[1-9]\d*:(?:\d+(?:-\d+)?,\s*)*\d+(?:\s*[\u2010-\u2015\u2212]\s*|\s+-\s*|-\s+)\d+')
 
 
-def citation_text(text):
-    """Mask literal text and link destinations while preserving citation offsets."""
-    return PATCH['P']['blank'](text, [match.span() for match in PROTECTED.finditer(text)])
+def citation_text(text, *, source_section=False):
+    """Preserve standalone citation tokens in source lists and mask other literals."""
+    protected = []
+    for match in PROTECTED.finditer(text):
+        if source_section and match[1]:
+            width = len(match[1])
+            token = match[0][width:-width]
+            left, right = text[:match.start()].rstrip(), text[match.end():].lstrip()
+            if (REF.fullmatch(token) and (not left or left[-1] in '-*+,;:.' or left.endswith('\x60'))
+                    and (not right or right[0] in ',;:.—–-\x60')):
+                continue
+        protected.append(match.span())
+    return PATCH['P']['blank'](text, protected)
 
 
 def words(text):
@@ -91,7 +101,9 @@ def segments(page):
         if kind.startswith('clew-') or kind == 'mermaid-participant':
             continue
         if first in sources:
-            if first != last or not REF.search(citation_text(page[start:end])) or kind.startswith('mermaid-'):
+            if first != last or kind.startswith('mermaid-'):
+                continue
+            if not REF.search(citation_text(page[start:end], source_section=True)):
                 continue
             kind = 'source-reference'
         elif BULLET.match(page[start:end]):
@@ -537,7 +549,7 @@ def prepare(page, old, new):
     changes = [dict(id=key, diff=row['diff']) for key, row in sources.items() if row['diff']]
     edits, shifts, places = [], [], {}
     for block in blocks:
-        visible = citation_text(block['text'])
+        visible = citation_text(block['text'], source_section=block['kind'] == 'source-reference')
         ambiguous = list(AMBIGUOUS_RANGE.finditer(visible))
         if ambiguous:
             issues.append(f"AMBIGUOUS_REFERENCE:{block['startLine']}")
@@ -976,12 +988,15 @@ def validate_text(item, replacement, sources, participants):
     require(replacement and replacement.strip() and not replacement.startswith(('\n', '\r'))
             and not replacement.endswith(('\n', '\r')) and '\r' not in replacement
             and '\x00' not in replacement, 'INVALID_REPLACEMENT_TEXT')
-    require(not AMBIGUOUS_RANGE.search(citation_text(replacement)), 'INVALID_SOURCE_REFERENCE')
-    for key, first, last, _, _ in references(replacement):
+    source_section = kind == 'source-reference'
+    visible = citation_text(replacement, source_section=source_section)
+    require(not AMBIGUOUS_RANGE.search(visible), 'INVALID_SOURCE_REFERENCE')
+    checked = visible if source_section else replacement
+    for key, first, last, _, _ in references(checked):
         require(key in item['sourceIds'], 'UNAUTHORIZED_SOURCE')
         require(first <= last and sum(first <= line <= last for line in sources[key]) == last - first + 1,
                 'INVALID_SOURCE_RANGE')
-    require(not re.search(r'\bF\d+\s*:', REF.sub('', replacement)), 'INVALID_SOURCE_REFERENCE')
+    require(not re.search(r'\bF\d+\s*:', REF.sub('', checked)), 'INVALID_SOURCE_REFERENCE')
     if kind.startswith('mermaid-'):
         PATCH['check_mermaid'](item, replacement, participants)
         return
@@ -993,7 +1008,8 @@ def validate_text(item, replacement, sources, participants):
         require(len(lines) == 1 and (not prefix or replacement.startswith(prefix[0])),
                 'LIST_BOUNDARY_CHANGED')
         if kind == 'source-reference':
-            require({r[0] for r in references(replacement)} == {r[0] for r in references(item['text'])},
+            original = citation_text(item['text'], source_section=True)
+            require({r[0] for r in references(visible)} == {r[0] for r in references(original)},
                     'SOURCE_IDENTITY_CHANGED')
     else:
         require(not any(BULLET.match(line) for line in lines), 'PARAGRAPH_BOUNDARY_CHANGED')
@@ -1088,7 +1104,8 @@ def apply(plan, answer):
 def split_supplied_ranges(item, text, sources, normalizations):
     """Split only originally allowed citations with known endpoints, outside link targets."""
     edits = []
-    for source, first, last, start, end in references(citation_text(text)):
+    visible = citation_text(text, source_section=item['kind'] == 'source-reference')
+    for source, first, last, start, end in references(visible):
         if source not in item['sourceIds']:
             continue
         supplied = [line for line in sources[source] if first <= line <= last]
@@ -1137,8 +1154,8 @@ def replay_edits(plan, answer):
                 normalizations.append(dict(id=key, kind='protected-source-suffix', line=line,
                                            removed=suffix))
         edit['replacement'] = text = split_supplied_ranges(item, text, plan['_sources'], normalizations)
-        refs = list(references(text))
-        ids = {ref[0] for ref in refs}
+        visible = citation_text(text, source_section=item['kind'] == 'source-reference')
+        ids = {ref[0] for ref in references(visible)}
         extra = ids - set(item['sourceIds'])
         if item['kind'] == 'prose-insert' and extra:
             right = paragraphs.get(item['start'])
