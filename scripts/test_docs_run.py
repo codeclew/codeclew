@@ -2129,7 +2129,8 @@ for row in (
                                   r'<span><a href="#clew-sequence-1-step-3-detail">3\. Return</a><small>Conditional</small>')
         self.assertRegex(trace, r'<li id="clew-sequence-1-step-3"><div class="sequence-detail">'
                                 r'<span class="sequence-direction" id="clew-sequence-1-step-3-detail" tabindex="-1">Row reader → .*? · Return</span>'
-                                r'Return selected rows<p>Read succeeds</p></div></li>')
+                                r'Return selected rows<p>Read succeeds</p></div>'
+                                r'<a class="sequence-back" href="#clew-sequence-1-step-3">Back to arrow 3</a></li>')
 
     def test_isolated_diagnostics_reject_outside_or_ambiguous_evidence_in_one_pass(self):
         run, plan, _, _ = self.isolated_fixture()
@@ -2419,7 +2420,8 @@ for row in (
                                 r'<span class="sequence-direction" id="clew-sequence-1-step-4-detail" tabindex="-1">'
                                 r'<a href="warehouse-get-stock.html#handler">GET /stock</a> → '
                                 r'<a href="reservations-post-reservations.html#handler">POST /reservations</a> · Return</span>'
-                                r'Return the stock lookup result\.</div></li>')
+                                r'Return the stock lookup result\.</div>'
+                                r'<a class="sequence-back" href="#clew-sequence-1-step-4">Back to arrow 4</a></li>')
         self.assertIn(f'href="{warehouse["page"].replace(".md", ".html")}#behavior"',
                       (rendered / reservation['page'].replace('.md', '.html')).read_text())
         overview = (rendered / (self.service + '.html')).read_text()
