@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.16.0
+
+- Add an optional local update for Markdown notes and Mermaid sequences using
+  numbered before and after source excerpts. Report blocking conflicts or return
+  a draft, diff, review boundaries and a separate display copy.
+- Add an optional [operation review](skills/codeclew/references/operation-review.md)
+  for Kotlin and Java page prompts. Identify conditions, outcomes and unknown
+  calls in the supplied code and propose questions for a reviewer.
+- Retain full documentation generation and checked updates for bound originals.
+- Expand the portable skill package limits to 224 files and 4 MiB.
+
 ## 0.15.25
 
 - Select derived build output mounts from the admitted Maven or Gradle project.

@@ -4,7 +4,7 @@ description: Use Codeclew for bounded compiler- or syntax-backed code context, s
 license: Apache-2.0
 metadata:
   author: codeclew
-  version: "0.15.25"
+  version: "0.16.0"
   repository: https://github.com/codeclew/codeclew-skill
 ---
 
@@ -29,6 +29,8 @@ handler-started sequence.
 | --- | --- |
 | Generate durable service or process documentation | [Standard full documentation job](references/documentation-runner.md#new-full-documentation-sets) |
 | Update existing service or process documentation | [Update the prior original and checked export](references/compose-original.md#update-an-existing-checked-export) |
+| Review a Kotlin or Java operation from a supplied page prompt | [Operation review](references/operation-review.md) |
+| Review a local Markdown note or Mermaid sequence against numbered before and after source excerpts | [Targeted update](references/targeted-update.md) |
 | Bounded SOURCE Q&A or saved-answer maintenance | [Prepared SOURCE](README.md) |
 | Inspect shared semantic candidates across retained service caches | [Shared catalog inputs](references/shared-semantic-catalog.md) |
 
@@ -44,6 +46,16 @@ For an update, locate the previous checked export and its original, bound index
 and citation manifests. Preserve agreed edits and revise only the requested
 fragments. Completion requires the requested pages and sequences, checked
 provenance, and each author's scope review.
+
+For an optional operation review, use the code in the supplied page prompt to
+identify conditions and outcomes, flag unknown calls and propose review
+questions. Run this separately from standard `prepare`. Check the findings
+against the source before deciding whether to revise a checked export.
+
+Use the targeted update only when the user requests a local draft. Run
+`scripts/note_delta.py prepare` and `apply` as described in the guide.
+Report blocking conflicts and stop. Otherwise return the draft, diff, review
+boundaries and separate display copy. Keep the original and checked export intact.
 
 After a full documentation run reaches READY, compare the operation, process
 map or route, and guide where they describe the same behavior. Use the retained

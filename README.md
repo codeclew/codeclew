@@ -51,5 +51,19 @@ For documentation, author originals from saved evidence and use the
 It produces linked HTML with diagrams and Sources through the packaged Markdown
 renderer. Preserve originals and citation bindings for guarded updates; historical
 exports stay readable after removal of the native generators.
+
+For a Kotlin or Java operation, use the optional
+[operation review](skills/codeclew/references/operation-review.md) to examine
+conditions and outcomes in a supplied page prompt, identify unknown calls and
+collect questions for a reviewer. Run it separately from standard `prepare`.
+The findings stay outside the checked export until you review the source and
+request a revision.
+
+For a local Markdown note or Mermaid sequence, opt in to a
+[targeted update](skills/codeclew/references/targeted-update.md) with numbered
+before and after source excerpts. Resolve reported conflicts before reviewing
+the draft, diff, coverage boundaries and separate display copy. Use the checked
+pipeline for an evidence-bound export.
+
 The [Weather reader](https://codeclew.github.io/clew-weather-demo/index.html) has
 its own retained evidence and limits; it is separate from the fictional example.
