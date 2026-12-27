@@ -51,9 +51,9 @@ test('a shared condition appears above its group and every group links to its ow
  const groups=[...html.matchAll(/<li id="example-step-(\d+)">([\s\S]*?)<\/li>/g)];
  assert.equal(groups.length,4);
  for(const [,number,body] of groups){
-  assert.ok(html.includes('id="example-step-'+number+'-arrow"'));
+  assert.ok(html.includes('id="example-step-'+number+'"'));
   assert.ok(html.includes('href="#example-step-'+number+'-detail"'));
-  assert.ok(body.includes('href="#example-step-'+number+'-arrow">Back to arrow '+number+'</a>'));
+  assert.ok(body.includes('href="#example-step-'+number+'">Back to arrow '+number+'</a>'));
  }
  assert.match(groups[0][2],/^<p class="sequence-condition" id="example-step-1-detail" tabindex="-1">Ready &amp; present<\/p>/);
  assert.equal(groups[0][2].split('Ready &amp; present').length,2);

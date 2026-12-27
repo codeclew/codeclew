@@ -250,7 +250,7 @@ function phaseEvidence(phases, words, participant, frameworks, owner){
 const link=(href,label,ref)=>ref!==undefined?`<a data-clew-catalog-ref="${escape(ref)}">${escape(label)}</a>`:href===undefined?escape(label):`<a href="${escape(target(href,'/target'))}">${escape(label)}</a>`;
 
 // The bundled v0.15.6 drawing routine also accepts projected labels and detail rows.
-export function drawSequence(v,words=english,{offset=0,label,detail,rowId}={}){
+export function drawSequence(v,words=english,{offset=0,label,detail}={}){
  const stepLabel=label??((s,number)=>number+'. '+link(s.target,s.label,s.catalogRef));
  const actors=v.participants.map(p=>link(p.target,p.title,p.catalogRef)).join(' · ');
  const n=v.participants.length,index=id=>v.participants.findIndex(p=>p.id===id),title=id=>v.participants[index(id)].title;
@@ -258,8 +258,7 @@ export function drawSequence(v,words=english,{offset=0,label,detail,rowId}={}){
  const rows=v.steps.map((s,i)=>{
   const from=index(s.from),to=index(s.to);let left=(Math.min(from,to)+.5)/n*100,width=Math.abs(from-to)/n*100;
   const self=from===to;if(self){left=from/n*100;width=100/n;}
-  const anchor=rowId?` id="${rowId(offset+i+1)}"`:'';
-  return `<div class="sequence-row"${anchor}><div class="sequence-message ${s.kind}${from>to?' reverse':''}${self?' self':''}" role="group" aria-label="${escape(title(s.from))} → ${escape(title(s.to))}" style="margin-left:${left}%;width:${width}%"><span>${stepLabel(s,offset+i+1)}${(['async','await'].includes(s.kind)||(self&&s.kind==='note'))?`<small>${escape(words[s.kind])}</small>`:''}${s.condition?`<small>${escape(s.condition)}</small>`:''}</span>${self&&s.kind!=='note'?'<i class="sequence-loop" aria-hidden="true"></i>':''}</div></div>`;
+  return `<div class="sequence-row"><div class="sequence-message ${s.kind}${from>to?' reverse':''}${self?' self':''}" role="group" aria-label="${escape(title(s.from))} → ${escape(title(s.to))}" style="margin-left:${left}%;width:${width}%"><span>${stepLabel(s,offset+i+1)}${(['async','await'].includes(s.kind)||(self&&s.kind==='note'))?`<small>${escape(words[s.kind])}</small>`:''}${s.condition?`<small>${escape(s.condition)}</small>`:''}</span>${self&&s.kind!=='note'?'<i class="sequence-loop" aria-hidden="true"></i>':''}</div></div>`;
  }).join('');
  const trace=v.steps.map((s,i)=>detail?detail(s,offset+i+1):`<li><span class="sequence-direction">${escape(title(s.from))} → ${escape(title(s.to))} · ${escape(words[s.kind])}</span>${link(s.target,s.label,s.catalogRef)}${s.condition?`<p>${escape(s.condition)}</p>`:''}</li>`).join('');
  return `<figure class="clew-sequence"><figcaption>${escape(v.title)}</figcaption><p class="sequence-participants">${escape(words.participants)}: ${actors}</p><p class="sequence-hint">${escape(words.diagram)}</p><div class="sequence-scroll" tabindex="0" role="region" aria-label="${escape(words.diagram)}"><div class="sequence-diagram" role="group" aria-label="${escape(v.title)}" style="min-width:${Math.max(560,n*150)}px"><div class="sequence-actors">${v.participants.map(p=>`<span>${link(p.target,p.title,p.catalogRef)}</span>`).join('')}</div><div class="sequence-body">${lifelines}${rows}</div></div></div><details class="sequence-text" open><summary>${escape(words.steps)}</summary><div data-rich-block-type="detailsContent"><ol${offset?` start="${offset+1}"`:''}>${trace}</ol></div></details></figure>\n`;
@@ -305,7 +304,6 @@ export function renderSequence(value,localWords,entryLabel=(_target,text)=>text,
   const diagram={title:phaseIndex?words.independent:caption,participants:actors,steps:exchanges};
   return qualifier+drawSequence(diagram,words,{
    offset:phase[0].number-1,
-   rowId:id&&interactive?number=>id+'-step-'+number+'-arrow':undefined,
    label:(step,number)=>{
     const text=number+'. '+escape(step.label);
     return id?`<a href="#${id}-step-${number}-detail">${text}</a>`:text;
@@ -323,7 +321,7 @@ export function renderSequence(value,localWords,entryLabel=(_target,text)=>text,
      return `<div class="sequence-detail"><span class="sequence-direction"${directionAnchor}>${direction} · ${escape(type)}</span>${link(s.target,s.label,s.catalogRef)}${sourceMarker(files,s,from,known.has(index.get(s.from))?lanes[index.get(s.from)].id:null)}${s.condition&&!common?`<p>${escape(s.condition)}</p>`:''}</div>`;
     }).join('');
     const note=notes.get(number);
-    const back=id&&interactive?`<a class="sequence-back" href="#${id}-step-${number}-arrow">${escape(words.backToArrow)} ${number}</a>`:'';
+    const back=id&&interactive?`<a class="sequence-back" href="#${id}-step-${number}">${escape(words.backToArrow)} ${number}</a>`:'';
     return `<li${id?` id="${id}-step-${number}"`:''}>${condition}${statements}${back}${note?`<p>${escape(note)}</p>`:''}</li>`;
    },
   });

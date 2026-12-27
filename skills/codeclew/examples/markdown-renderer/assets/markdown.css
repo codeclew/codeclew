@@ -69,5 +69,5 @@
 /* Interactive trace navigation */
 .sequence-back{display:inline-block;margin-top:6px}
 .sequence-text .sequence-condition{margin:0 0 8px;padding:4px 10px;border-left:3px solid var(--accent,#175aab);background:var(--green-soft,#faf8f1)}
-.sequence-text [tabindex="-1"]:focus-visible,.sequence-row:target .sequence-message>span{outline:2px solid var(--accent,#175aab);outline-offset:3px}
+.sequence-text [tabindex="-1"]:focus-visible,.sequence-message a:focus{outline:2px solid var(--accent,#175aab);outline-offset:3px}
 @media(max-width:700px){.sequence-back{display:none}}

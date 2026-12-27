@@ -21,17 +21,20 @@ function displayEntryLabel(labels,target,text){
 function outcomeNavigation(html,label){
  const ids=new Set(htmlIds(html));
  const links=[];
- // The publisher emits a flat list of outcome records, one per <li>.
- // Count these before the source footer adds any nested disclosures.
+ // Count direct records before the source footer inserts nested disclosures.
  html=html.replace(/<details class="operation-outcomes">(\s*<summary>[\s\S]*?<\/summary>\s*<ul>)([\s\S]*?)(<\/ul>\s*<\/details>)/g,
   (block,opening,records,closing)=>{
-   const count=records.match(/<li>/g)?.length??0;
+   let count=0,depth=0;
+   for(const [,close,tag] of records.matchAll(/<(\/?)(ul|ol|li)\b[^>]*>/gi)){
+    if(tag.toLowerCase()!=='li')depth+=close?-1:1;
+    else if(!close&&depth===0)count++;
+   }
    if(!count)return block;
    let id='clew-outcomes',suffix=0;
    while(ids.has(id))id='clew-outcomes-'+(++suffix);
    ids.add(id);
    links.push('<a href="#'+id+'">'+escape(label)+' ('+count+')</a>');
-   return '<details class="operation-outcomes" id="'+id+'">'+opening+records+closing;
+   return '<details class="operation-outcomes">'+opening.replace('<summary>','<summary id="'+id+'">')+records+closing;
   });
  if(!links.length)return html;
  const jump='<p class="operation-outcomes-link">'+links.join(' · ')+'</p>';
@@ -193,14 +196,13 @@ const stepArrows=new Map([...stepLinks].map(link=>[link.hash.slice(1,-'-detail'.
 const openReaderTarget=()=>{
  let id;try{id=decodeURIComponent(location.hash.slice(1))}catch{return}
  const target=document.getElementById(id);
- if(target?.matches('details.operation-outcomes')){
-  target.open=true;
-  const summary=target.querySelector('summary');
-  summary.focus({preventScroll:true});
-  summary.scrollIntoView({block:'start'});
+ if(target?.matches('details.operation-outcomes > summary')){
+  target.parentElement.open=true;
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'start'});
   return;
  }
- const arrow=stepArrows.get(id.replace(/-arrow$/,''));
+ const arrow=stepArrows.get(id);
  if(arrow&&!sequenceNarrow.matches){
   const figure=arrow.closest('.clew-sequence');
   // Move focus out of the disclosure before closing it.
