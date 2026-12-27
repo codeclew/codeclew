@@ -274,16 +274,47 @@ def insertion_boundary(old_sites, new_sites, old_line, first, after):
     return current['name']
 
 
+def pair_excerpts(before, after):
+    """Align unique unchanged excerpts around insertions or removals, keeping each interval separate."""
+    if len(before) == len(after):
+        yield from zip(before, after)
+        return
+    old = [tuple(row['text'].splitlines()) for row in before]
+    new = [tuple(row['text'].splitlines()) for row in after]
+    old_counts, new_counts = Counter(old), Counter(new)
+    unique = {body for body in old_counts if old_counts[body] == new_counts[body] == 1}
+    anchors = SequenceMatcher(lambda body: body not in unique, old, new, autojunk=False)
+    first, second = 0, 0
+    for i, j, count in anchors.get_matching_blocks():
+        # SequenceMatcher can extend a match over repeated text. Only a
+        # unique excerpt can establish a boundary for the surrounding gap.
+        for offset in range(count):
+            if old[i + offset] not in unique:
+                continue
+            left, right = i + offset, j + offset
+            yield from zip_longest(before[first:left], after[second:right])
+            yield before[left], after[right]
+            first, second = left + 1, right + 1
+    yield from zip_longest(before[first:], after[second:])
+
+
 def compare(identity, left, right):
     before, after = excerpts(left), excerpts(right)
     old, new = coordinates(before), coordinates(after)
     moved = defaultdict(set)
-    hunks, diffs = [], []
-    for a, b in zip_longest(before, after):
+    hunks, diffs, issues = [], [], []
+    for a, b in pair_excerpts(before, after):
         x, y = (row['text'].splitlines() if row else [] for row in (a, b))
         i, j = (row['startLine'] if row else 1 for row in (a, b))
         if x != y:
-            diffs.append(f'old {i}, current {j}\n' + REVIEW['body_diff'](a, b))
+            diffs.append(f"old {i if a else '-'}, current {j if b else '-'}\n" + REVIEW['body_diff'](a, b))
+        if not a:
+            # There is no old line to anchor this insert. Only the source
+            # list can be updated without inventing a neighboring call.
+            issues.append(f'UNPAIRED_ADDITION:{identity}:{j}')
+            continue
+        if not b:
+            issues.append(f'UNPAIRED_REMOVAL:{identity}:{i}')
         formatting = False
         if a and b and a['file'] and a['file'] == b['file'] and x != y:
             one, two = (REVIEW['fingerprint'](row)[0] for row in (a, b))
@@ -317,7 +348,7 @@ def compare(identity, left, right):
             hunks.append(dict(id=identity, first=i + u, last=i + v - 1, boundary=boundary,
                               insert=op == 'insert', words=words(changed),
                               calls=affected, near=words(nearby), control=bool(CONTROL.search(changed))))
-    return dict(old=old, new=new, moved=moved, hunks=hunks, diff='\n'.join(diffs),
+    return dict(old=old, new=new, moved=moved, hunks=hunks, issues=issues, diff='\n'.join(diffs),
                 before=collect_sites(before), after=collect_sites(after))
 
 
@@ -537,6 +568,11 @@ def prepare(page, old, new):
         issues.append('UNBALANCED_MERMAID_BRANCH')
 
     for key, source in sources.items():
+        issues.extend(source['issues'])
+        if any(issue.startswith('UNPAIRED_ADDITION:') for issue in source['issues']):
+            for block in blocks:
+                if block['kind'] == 'source-reference' and key in block['ids']:
+                    select(block, key, 'added-source-lines')
         stable = {n: words(line) for n, line in source['old'].items() if len(source['moved'][n]) == 1}
         stable_words = set().union(*stable.values())
         for hunk in source['hunks']:
@@ -1173,8 +1209,6 @@ def build_task(request):
             for excerpt in excerpts(record):
                 syntax = REVIEW['OP']['lexical_source'](excerpt)
                 issues.extend(f"{reason}:{key}:{side}:{excerpt['startLine']}" for reason in syntax.limits)
-        require(len(sources['before'][key]['ranges']) == len(sources['after'][key]['ranges']),
-                'UNPAIRED_INTERVALS')
     plan = prepare(page, sources['before'], sources['after'])
     blocks, _, parse_issues = PATCH['parse_blocks'](page)
     require(not parse_issues, ', '.join(parse_issues))

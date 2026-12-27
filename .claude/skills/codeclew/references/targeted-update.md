@@ -35,9 +35,11 @@ python3 -I -S "$SKILL/scripts/note_delta.py" prepare \
 Use one `--fragment` per source, numbered consecutively from `F1`. Each
 takes the ID, the old relative file and lines, then the new relative file and
 lines. Paths may differ between revisions. Use inclusive one-based intervals
-such as `4-8,20` or `all` for a whole nonempty file. Pair the same number of
-ordered, disjoint intervals on each side. Include enough context to identify
-the call or declaration. Use UTF-8 files and consistent LF or CRLF in the page.
+such as `4-8,20` or `all` for a whole nonempty file. List ordered, disjoint
+intervals for each revision. The counts may differ. The helper uses unique
+unchanged excerpts to align the surrounding intervals. Review additions and
+removals without a matching interval by hand. Include enough context to
+identify the call or declaration. Use UTF-8 files and consistent LF or CRLF in the page.
 
 Use `F1:1` or `F1:1-2, 5` in the page for numbered source references.
 The helper can relocate a reference when unchanged lines have a unique match.

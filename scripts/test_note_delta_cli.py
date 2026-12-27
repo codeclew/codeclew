@@ -130,10 +130,41 @@ class TargetedUpdateTest(unittest.TestCase):
         self.assertTrue(report['draftChanged'])
         self.assertEqual((self.root / 'review/draft.md').read_text(), 'Finish F1:3.\n')
 
+    def test_insert_and_remove_disjoint_middle_interval(self):
+        old = 'open_box()\nhidden()\nfinish()\n'
+        new = 'open_box()\nprivate_step()\nvalidate()\nhidden()\nfinish()\n'
+        page = self.root / 'page.md'
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                original, revised = (new, old) if reverse else (old, new)
+                (self.root / 'old/flow.py').write_text(original)
+                (self.root / 'new/flow.py').write_text(revised)
+                old_spec, new_spec = ('1,3,5', '1,3') if reverse else ('1,3', '1,3,5')
+                page.write_text('Start F1:1.\n\nFinish F1:5.\n' if reverse else
+                                'Start F1:1.\n\nFinish F1:3.\n')
+                prepared = self.prepare('--fragment', 'F1', 'flow.py', old_spec, 'flow.py', new_spec)
+                author = self.read_json('task.json')['author']
+                self.assertEqual(author['places'], [])
+                self.assertEqual(author['shifts'], [{'id': 'F1', 'old': [5 if reverse else 3] * 2,
+                                                     'new': [3 if reverse else 5] * 2}])
+                diff = author['changes'][0]['diff']
+                self.assertIn('-validate()' if reverse else '+validate()', diff)
+                self.assertNotIn('finish()', diff)
+                self.assertNotIn('hidden()', json.dumps(author))
+                self.assertNotIn('private_step()', json.dumps(author))
+                issue = 'UNPAIRED_REMOVAL:F1:3' if reverse else 'UNPAIRED_ADDITION:F1:3'
+                self.assertIn(issue, prepared['issues'])
+                out = 'removed' if reverse else 'added'
+                result = self.apply([], out=out)
+                self.assertIn(issue, result['issues'])
+                self.assertEqual((self.root / out / 'draft.md').read_text(),
+                                 'Start F1:1.\n\nFinish F1:3.\n' if reverse else
+                                 'Start F1:1.\n\nFinish F1:5.\n')
+                (self.root / 'task.json').unlink()
+
     def test_bad_fragments_and_unclosed_fence(self):
-        for spec in ('0', '2-1', '4', '1-2,2', '2,1', '1,', '1-2,3'):
-            self.prepare(*FRAGMENT[:3], spec, *FRAGMENT[4:],
-                         error='UNPAIRED_INTERVALS' if spec == '1-2,3' else 'INVALID_INTERVAL')
+        for spec in ('0', '2-1', '4', '1-2,2', '2,1', '1,', '1-2,4'):
+            self.prepare(*FRAGMENT[:3], spec, *FRAGMENT[4:], error='INVALID_INTERVAL')
         self.prepare(*FRAGMENT, *FRAGMENT, error='EXPECTED_CONSECUTIVE_FRAGMENT_IDS')
         self.prepare('--fragment', 'F1', '../page.md', '1', 'flow.py', '1', error='EXPECTED_RELATIVE_SOURCE_PATH')
         (self.root / 'old/link.py').symlink_to(self.root / 'page.md')
