@@ -4,8 +4,8 @@
 
 - Link from the top of a rendered page to its existing outcomes. Show the
   count and keep each outcome with its stated conditions and limits.
-- Let readers open the sources bound to a checked paragraph and follow
-  verified references by filename and line range.
+- Show links to bound excerpts under **Paragraph sources** when the checked
+  map matches the paragraph text and position. Preserve inline identifiers.
 - Link each group of steps back to its diagram arrow. Show a condition shared
   by every action in that group once, above the actions.
 

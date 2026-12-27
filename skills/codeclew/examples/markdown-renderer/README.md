@@ -14,9 +14,10 @@ installation and trusted argv selection remain explicit.
 - Follow the link near the top of a page, such as **Outcomes (6)**, to jump
   to its existing outcomes. Each keeps its own stated conditions and limits.
   The link works without JavaScript.
-- Expand **Paragraph sources** for a paragraph that exactly matches the
-  checked source map. Verified references link to local excerpts by filename
-  and range. Ambiguous references keep their original text.
+- Expand **Paragraph sources** to open local excerpts by filename and range.
+  The checked source map must match the entire paragraph and its exact
+  position. The list covers the paragraph as a whole. Identifiers such as
+  `S123` stay as written in the text, without links to individual excerpts.
 - On a wide screen, open an arrow's steps and use the group's return link,
   such as **Back to arrow 1**. A nonempty condition shared by every action
   appears once above the group. Different or partially shared conditions
